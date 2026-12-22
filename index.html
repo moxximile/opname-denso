@@ -95,14 +95,31 @@
 
   </main>
 
+  <!-- MODAL KONFIRMASI (Kunci scan sampai staf klik OK) -->
+  <div id="modalKonfirmasi" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 text-center shadow-2xl space-y-3">
+      <div id="modalIcon" class="text-4xl">✅</div>
+      <h3 id="modalJudul" class="text-lg font-bold text-slate-900">Tersimpan!</h3>
+      <div class="bg-slate-100 rounded-xl p-3 space-y-1">
+        <p id="modalNama" class="font-bold text-slate-800 text-sm leading-snug">-</p>
+        <p id="modalBarcode" class="font-mono text-xs text-slate-500">-</p>
+        <p id="modalTotal" class="text-emerald-700 font-bold text-base pt-1">-</p>
+      </div>
+      <button type="button" onclick="tutupModalLanjutScan()"
+        class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-3 rounded-xl text-base shadow">
+        OK, LANJUT SCAN
+      </button>
+    </div>
+  </div>
+
   <script>
-    // URL Web App Apps Script Denso Perkasa
+    // URL Web App Apps Script Denso Perkasa terbaru
     const API_URL = 'https://script.google.com/macros/s/AKfycbxubntn2tJ1VZQZ-ob7cy8KVZTFV6TRqvXE2zlxtcLFH43xSAZLyeiui5DAeZCSUPjh/exec';
 
     let mode = 'PLUS_ONE';
     let totalPcs = 0;
     let scanner = null;
-    let sedangCooldown = false;
+    let menungguOk = false; // Kunci scan sampai tombol OK ditekan
     let audioCtx = null;
 
     // Rekap gabungan per barcode di layar
@@ -116,6 +133,14 @@
     const elStatus = document.getElementById('statusBox');
     const elRiwayat = document.getElementById('riwayat');
     const elCounter = document.getElementById('counter');
+
+    // Elemen Modal Konfirmasi
+    const elModal = document.getElementById('modalKonfirmasi');
+    const elModalIcon = document.getElementById('modalIcon');
+    const elModalJudul = document.getElementById('modalJudul');
+    const elModalNama = document.getElementById('modalNama');
+    const elModalBarcode = document.getElementById('modalBarcode');
+    const elModalTotal = document.getElementById('modalTotal');
 
     // Bunyi "cetit / beep" tanpa file MP3
     function bunyiCetit() {
@@ -144,10 +169,10 @@
     async function muatKaryawan() {
       try {
         const res = await fetch(API_URL + '?action=karyawan', {
-  method: 'GET',
-  redirect: 'follow',
-  cache: 'no-store'
-});
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store'
+        });
         const data = await res.json();
         elKaryawan.innerHTML = '<option value="">-- Pilih Nama --</option>';
         (data.karyawan || []).forEach(nama => {
@@ -190,9 +215,9 @@
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 260, height: 140 } },
           (decodedText) => {
-            if (sedangCooldown) return;
-            sedangCooldown = true;
-            setTimeout(() => sedangCooldown = false, 1800);
+            // Jika sedang menunggu klik OK, abaikan semua scan berikutnya
+            if (menungguOk) return;
+            menungguOk = true;
 
             bunyiCetit();
             if (navigator.vibrate) navigator.vibrate(80);
@@ -203,6 +228,7 @@
             if (mode === 'PLUS_ONE') {
               kirimKeSheets();
             } else {
+              // Pada mode Manual, kamera tetap terkunci sampai staf selesai isi Qty & simpan
               elQty.focus();
             }
           },
@@ -229,18 +255,20 @@
 
       if (!karyawan || !kodeRak || !barcode || !qty || qty <= 0) {
         tampilStatus('Lengkapi Nama Staf, Kode Rak, Barcode, dan Qty!', 'error');
+        menungguOk = false; // Buka kunci agar bisa diperbaiki/scan ulang
         return;
       }
 
+      menungguOk = true;
       tampilStatus('Menyimpan ke Google Sheets...', 'info');
 
       try {
-       const res = await fetch(API_URL, {
-  method: 'POST',
-  redirect: 'follow',
-  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-  body: JSON.stringify({ karyawan, kodeRak, barcode, qty, mode })
-});
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ karyawan, kodeRak, barcode, qty, mode })
+        });
         const data = await res.json();
 
         if (data.status === 'OK') {
@@ -264,19 +292,41 @@
 
           renderRekap();
 
-          tampilStatus(data.ditemukan
-            ? `✅ ${data.namaBarang} (Total: ${rekapItem[data.barcode].qty})`
-            : `⚠️ ${data.barcode} tersimpan (Total: ${rekapItem[data.barcode].qty}), cek Master`,
-            data.ditemukan ? 'success' : 'warning');
-
           elBarcode.value = '';
           if (mode === 'MANUAL_QTY') elQty.value = '';
+
+          // Munculkan popup konfirmasi (kamera tetap terkunci sampai klik OK)
+          bukaModalKonfirmasi(
+            data.ditemukan ? '✅' : '⚠️',
+            data.ditemukan ? 'Berhasil Tersimpan!' : 'Tersimpan (Cek Master)',
+            data.namaBarang,
+            `${data.barcode} • ${data.kodeRak}`,
+            `+${data.qty} pcs (Total sesi: ${rekapItem[data.barcode].qty} pcs)`
+          );
+          tampilStatus('Menunggu klik OK untuk lanjut scan...', 'info');
         } else {
           tampilStatus('Gagal: ' + data.message, 'error');
+          bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi');
         }
       } catch (err) {
         tampilStatus('Gagal kirim ke Sheets: ' + err.message, 'error');
+        bukaModalKonfirmasi('❌', 'Koneksi Bermasalah', err.message, barcode, 'Cek sinyal lalu coba lagi');
       }
+    }
+
+    function bukaModalKonfirmasi(icon, judul, nama, barcode, total) {
+      elModalIcon.textContent = icon;
+      elModalJudul.textContent = judul;
+      elModalNama.textContent = nama;
+      elModalBarcode.textContent = barcode;
+      elModalTotal.textContent = total;
+      elModal.classList.remove('hidden');
+    }
+
+    function tutupModalLanjutScan() {
+      elModal.classList.add('hidden');
+      menungguOk = false; // Baru di sini kunci scan dibuka kembali
+      tampilStatus('Siap! Arahkan kamera ke barcode berikutnya.', 'info');
     }
 
     function renderRekap() {
