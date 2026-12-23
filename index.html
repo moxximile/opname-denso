@@ -64,8 +64,16 @@
         </button>
       </div>
 
+      <!-- FITUR BARU: Cari Nama Barang (Untuk barang tanpa barcode) -->
+      <div class="bg-blue-50 border border-blue-200 rounded-lg p-2.5 space-y-1.5">
+        <label class="block text-[11px] font-bold text-blue-900 uppercase">🔍 Cari Nama Barang (Tanpa Barcode)</label>
+        <input type="text" id="cariInput" placeholder="Ketik min. 2 huruf, cth: oli / kampas..."
+          class="w-full bg-white border border-blue-300 rounded-lg px-3 py-2 text-sm focus:border-blue-600 focus:outline-none">
+        <div id="hasilCari" class="hidden max-h-48 overflow-y-auto bg-white border border-blue-200 rounded-lg divide-y divide-slate-100"></div>
+      </div>
+
       <!-- Input Manual / Hasil Scan -->
-      <input type="text" id="barcodeInput" placeholder="Hasil scan / ketik manual..."
+      <input type="text" id="barcodeInput" placeholder="Hasil scan / kode barang..."
         class="w-full bg-slate-50 border-2 border-blue-300 rounded-lg px-3 py-2 text-base font-mono font-bold focus:border-blue-600 focus:outline-none">
 
       <div id="boxQty" class="hidden">
@@ -119,14 +127,15 @@
     let mode = 'PLUS_ONE';
     let totalPcs = 0;
     let scanner = null;
-    let menungguOk = false; // Kunci scan sampai tombol OK ditekan
+    let menungguOk = false;
     let audioCtx = null;
-
-    // Rekap gabungan per barcode di layar
+    let timerCari = null;
     let rekapItem = {};
 
     const elKaryawan = document.getElementById('karyawan');
     const elRak = document.getElementById('kodeRak');
+    const elCari = document.getElementById('cariInput');
+    const elHasilCari = document.getElementById('hasilCari');
     const elBarcode = document.getElementById('barcodeInput');
     const elQty = document.getElementById('qtyInput');
     const elBoxQty = document.getElementById('boxQty');
@@ -134,7 +143,6 @@
     const elRiwayat = document.getElementById('riwayat');
     const elCounter = document.getElementById('counter');
 
-    // Elemen Modal Konfirmasi
     const elModal = document.getElementById('modalKonfirmasi');
     const elModalIcon = document.getElementById('modalIcon');
     const elModalJudul = document.getElementById('modalJudul');
@@ -142,7 +150,6 @@
     const elModalBarcode = document.getElementById('modalBarcode');
     const elModalTotal = document.getElementById('modalTotal');
 
-    // Bunyi "cetit / beep" tanpa file MP3
     function bunyiCetit() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -160,12 +167,11 @@
       } catch (e) {}
     }
 
-    // Simpan & ingat Nama Staf dan Kode Rak terakhir di HP
     elRak.value = localStorage.getItem('dp_rak') || '';
     elKaryawan.addEventListener('change', () => localStorage.setItem('dp_staf', elKaryawan.value));
     elRak.addEventListener('input', () => localStorage.setItem('dp_rak', elRak.value.toUpperCase()));
 
-    // Ambil daftar nama karyawan otomatis dari tab Karyawan di Google Sheets
+    // Muat daftar nama karyawan
     async function muatKaryawan() {
       try {
         const res = await fetch(API_URL + '?action=karyawan', {
@@ -189,6 +195,63 @@
       }
     }
     muatKaryawan();
+
+    // Pencarian nama barang otomatis (debounce 400ms agar tidak memberatkan Sheets)
+    elCari.addEventListener('input', () => {
+      clearTimeout(timerCari);
+      const q = elCari.value.trim();
+      if (q.length < 2) {
+        elHasilCari.classList.add('hidden');
+        elHasilCari.innerHTML = '';
+        return;
+      }
+      elHasilCari.classList.remove('hidden');
+      elHasilCari.innerHTML = '<p class="text-xs text-slate-400 p-2.5 text-center">Mencari di Master_Stok...</p>';
+
+      timerCari = setTimeout(async () => {
+        try {
+          const res = await fetch(API_URL + '?action=cari&q=' + encodeURIComponent(q), {
+            method: 'GET',
+            redirect: 'follow',
+            cache: 'no-store'
+          });
+          const data = await res.json();
+          const list = data.hasil || [];
+
+          if (list.length === 0) {
+            elHasilCari.innerHTML = '<p class="text-xs text-slate-500 p-2.5 text-center">Barang tidak ditemukan.</p>';
+            return;
+          }
+
+          elHasilCari.innerHTML = '';
+          list.forEach(item => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'w-full text-left p-2.5 hover:bg-blue-50 active:bg-blue-100';
+            btn.innerHTML = `
+              <p class="text-xs font-bold text-slate-800">${item.nama}</p>
+              <p class="text-[11px] font-mono text-slate-500">Kode: ${item.barcode}</p>
+            `;
+            btn.onclick = () => pilihBarangDariPencarian(item);
+            elHasilCari.appendChild(btn);
+          });
+        } catch (err) {
+          elHasilCari.innerHTML = '<p class="text-xs text-red-500 p-2.5 text-center">Gagal mencari: ' + err.message + '</p>';
+        }
+      }, 400);
+    });
+
+    function pilihBarangDariPencarian(item) {
+      elBarcode.value = item.barcode;
+      elCari.value = '';
+      elHasilCari.classList.add('hidden');
+      elHasilCari.innerHTML = '';
+
+      // Otomatis pindah ke Qty Manual supaya staf bisa langsung isi jumlah fisiknya
+      setMode('MANUAL_QTY');
+      elQty.focus();
+      tampilStatus('Dipilih: ' + item.nama + ' — isi Qty lalu klik SIMPAN.', 'info');
+    }
 
     function setMode(m) {
       mode = m;
@@ -215,7 +278,6 @@
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 260, height: 140 } },
           (decodedText) => {
-            // Jika sedang menunggu klik OK, abaikan semua scan berikutnya
             if (menungguOk) return;
             menungguOk = true;
 
@@ -228,7 +290,6 @@
             if (mode === 'PLUS_ONE') {
               kirimKeSheets();
             } else {
-              // Pada mode Manual, kamera tetap terkunci sampai staf selesai isi Qty & simpan
               elQty.focus();
             }
           },
@@ -254,8 +315,8 @@
       const qty = mode === 'PLUS_ONE' ? 1 : Number(elQty.value);
 
       if (!karyawan || !kodeRak || !barcode || !qty || qty <= 0) {
-        tampilStatus('Lengkapi Nama Staf, Kode Rak, Barcode, dan Qty!', 'error');
-        menungguOk = false; // Buka kunci agar bisa diperbaiki/scan ulang
+        tampilStatus('Lengkapi Nama Staf, Kode Rak, Barcode/Kode, dan Qty!', 'error');
+        menungguOk = false;
         return;
       }
 
@@ -291,11 +352,9 @@
           }
 
           renderRekap();
-
           elBarcode.value = '';
           if (mode === 'MANUAL_QTY') elQty.value = '';
 
-          // Munculkan popup konfirmasi (kamera tetap terkunci sampai klik OK)
           bukaModalKonfirmasi(
             data.ditemukan ? '✅' : '⚠️',
             data.ditemukan ? 'Berhasil Tersimpan!' : 'Tersimpan (Cek Master)',
@@ -325,7 +384,7 @@
 
     function tutupModalLanjutScan() {
       elModal.classList.add('hidden');
-      menungguOk = false; // Baru di sini kunci scan dibuka kembali
+      menungguOk = false;
       tampilStatus('Siap! Arahkan kamera ke barcode berikutnya.', 'info');
     }
 
