@@ -159,20 +159,20 @@
     const elModalBarcode = document.getElementById('modalBarcode');
     const elModalTotal = document.getElementById('modalTotal');
 
-    function bunyiCetit() {
+function bunyiCetit() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(1400, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+        osc.type = 'square'; // Lebih nyaring & tegas seperti scanner kasir
+        osc.frequency.setValueAtTime(2200, audioCtx.currentTime); // Nada lebih tinggi
+        gain.gain.setValueAtTime(1.0, audioCtx.currentTime); // Volume maksimal (100%)
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12); // Durasi sedikit lebih panjang
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start();
-        osc.stop(audioCtx.currentTime + 0.08);
+        osc.stop(audioCtx.currentTime + 0.12);
       } catch (e) {}
     }
 
