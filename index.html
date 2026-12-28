@@ -8,17 +8,17 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     #reader {
-      height: 155px !important;
+      height: 160px !important;
       overflow: hidden !important;
     }
     #reader video {
       width: 100% !important;
-      height: 155px !important;
+      height: 160px !important;
       object-fit: cover !important;
     }
     #reader__scan_region {
-      height: 155px !important;
-      min-height: 155px !important;
+      height: 160px !important;
+      min-height: 160px !important;
     }
   </style>
 </head>
@@ -73,7 +73,15 @@
 
     <!-- Panel Utama -->
     <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 space-y-1.5">
-      <div id="reader" class="w-full rounded overflow-hidden bg-black"></div>
+      <div class="relative rounded overflow-hidden bg-black">
+        <div id="reader" class="w-full"></div>
+        <!-- Panduan visual saja (area scan aktif tetap full-frame tanpa terpotong) -->
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center px-3">
+          <div class="w-full h-24 border-2 border-emerald-400/70 rounded-lg relative">
+            <div class="absolute inset-x-2 top-1/2 -translate-y-1/2 h-[2px] bg-red-500/75"></div>
+          </div>
+        </div>
+      </div>
 
       <div class="grid grid-cols-2 gap-1.5">
         <button type="button" onclick="mulaiKamera()"
@@ -171,6 +179,30 @@
     const elModalNama = document.getElementById('modalNama');
     const elModalBarcode = document.getElementById('modalBarcode');
     const elModalTotal = document.getElementById('modalTotal');
+
+    function daftarFormatBarcode() {
+      if (typeof Html5QrcodeSupportedFormats === 'undefined') return undefined;
+      const namaFormat = [
+        'EAN_13',
+        'EAN_8',
+        'UPC_A',
+        'UPC_E',
+        'CODE_128',
+        'CODE_39',
+        'CODE_93',
+        'CODABAR',
+        'ITF',
+        'PDF_417',
+        'QR_CODE',
+        'DATA_MATRIX',
+        'AZTEC',
+        'RSS_14',
+        'RSS_EXPANDED'
+      ];
+      return namaFormat
+        .map(k => Html5QrcodeSupportedFormats[k])
+        .filter(v => v !== undefined);
+    }
 
     function bunyiCetit() {
       try {
@@ -323,21 +355,47 @@
         if (audioCtx.state === 'suspended') audioCtx.resume();
       } catch (e) {}
 
+      if (scanner && scanner.isScanning) {
+        tampilStatus('Kamera sudah aktif.', 'info');
+        return;
+      }
+
       try {
-        if (!scanner) scanner = new Html5Qrcode('reader');
+        if (!scanner) {
+          const formats = daftarFormatBarcode();
+          const initConfig = {
+            experimentalFeatures: {
+              useBarCodeDetectorIfSupported: true
+            },
+            verbose: false
+          };
+          if (formats && formats.length > 0) {
+            initConfig.formatsToSupport = formats;
+          }
+          scanner = new Html5Qrcode('reader', initConfig);
+        }
+
         tampilStatus('Membuka kamera...', 'info');
         await scanner.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 220, height: 100 } },
+          {
+            fps: 12,
+            videoConstraints: {
+              facingMode: 'environment',
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            }
+          },
           (decodedText) => {
             if (menungguOk) return;
             menungguOk = true;
 
+            const hasilBersih = String(decodedText || '').replace(/[\r\n\t]+/g, ' ').trim();
             bunyiCetit();
             if (navigator.vibrate) navigator.vibrate(80);
 
-            elBarcode.value = decodedText.trim();
-            tampilStatus('Terbaca: ' + decodedText, 'success');
+            elBarcode.value = hasilBersih;
+            tampilStatus('Terbaca: ' + hasilBersih, 'success');
 
             if (mode === 'PLUS_ONE') {
               kirimKeSheets();
@@ -347,7 +405,15 @@
           },
           () => {}
         );
-        tampilStatus('Arahkan barcode ke kotak kamera.', 'info');
+
+        // Coba aktifkan autofokus kontinu bila didukung perangkat (aman diabaikan jika tidak)
+        try {
+          await scanner.applyVideoConstraints({
+            advanced: [{ focusMode: 'continuous' }]
+          });
+        } catch (e) {}
+
+        tampilStatus('Arahkan barcode ke kamera (jarak ±15–20 cm).', 'info');
       } catch (err) {
         tampilStatus('Gagal buka kamera: ' + err, 'error');
       }
