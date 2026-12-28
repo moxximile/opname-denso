@@ -37,7 +37,7 @@
 
   <main class="max-w-md mx-auto p-2 space-y-1.5">
 
-    <!-- 2 Kategori Karyawan Wajib (Pencatat & Penghitung) + Kode Rak -->
+    <!-- 2 Kategori Karyawan Wajib (Pencatat & Penghitung, Tidak Boleh Sama) + Kode Rak -->
     <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 space-y-1.5">
       <div class="grid grid-cols-2 gap-1.5">
         <div>
@@ -189,9 +189,28 @@
       } catch (e) {}
     }
 
+    function cekNamaKembar(yangDiubah) {
+      if (elPencatat.value && elPenghitung.value && elPencatat.value.toLowerCase() === elPenghitung.value.toLowerCase()) {
+        tampilStatus('Pencatat dan Penghitung tidak boleh orang yang sama!', 'error');
+        yangDiubah.value = '';
+        if (yangDiubah === elPencatat) localStorage.removeItem('dp_pencatat');
+        else localStorage.removeItem('dp_penghitung');
+        return false;
+      }
+      return true;
+    }
+
     elRak.value = localStorage.getItem('dp_rak') || '';
-    elPencatat.addEventListener('change', () => localStorage.setItem('dp_pencatat', elPencatat.value));
-    elPenghitung.addEventListener('change', () => localStorage.setItem('dp_penghitung', elPenghitung.value));
+    elPencatat.addEventListener('change', () => {
+      if (cekNamaKembar(elPencatat)) {
+        localStorage.setItem('dp_pencatat', elPencatat.value);
+      }
+    });
+    elPenghitung.addEventListener('change', () => {
+      if (cekNamaKembar(elPenghitung)) {
+        localStorage.setItem('dp_penghitung', elPenghitung.value);
+      }
+    });
     elRak.addEventListener('input', () => localStorage.setItem('dp_rak', elRak.value.toUpperCase()));
 
     async function muatKaryawan() {
@@ -220,7 +239,9 @@
         const savedPencatat = localStorage.getItem('dp_pencatat');
         const savedPenghitung = localStorage.getItem('dp_penghitung');
         if (savedPencatat) elPencatat.value = savedPencatat;
-        if (savedPenghitung) elPenghitung.value = savedPenghitung;
+        if (savedPenghitung && savedPenghitung !== savedPencatat) {
+          elPenghitung.value = savedPenghitung;
+        }
       } catch (err) {
         elPencatat.innerHTML = '<option value="">Gagal memuat</option>';
         elPenghitung.innerHTML = '<option value="">Gagal memuat</option>';
@@ -348,6 +369,12 @@
 
       if (!pencatat || !penghitung || !kodeRak || !barcode || !qty || qty <= 0) {
         tampilStatus('Wajib isi Pencatat, Penghitung, Rak, Kode, & Qty!', 'error');
+        menungguOk = false;
+        return;
+      }
+
+      if (pencatat.toLowerCase() === penghitung.toLowerCase()) {
+        tampilStatus('Pencatat dan Penghitung tidak boleh sama!', 'error');
         menungguOk = false;
         return;
       }
