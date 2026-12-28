@@ -95,7 +95,7 @@
       </div>
 
       <!-- Cari Nama Barang Ringkas -->
-      <div class="bg-blue-50 border border-blue-200 rounded p-1.5 space-y-1">
+      <div id="boxCariMaster" class="bg-blue-50 border border-blue-200 rounded p-1.5 space-y-1">
         <input type="text" id="cariInput" placeholder="🔍 Cari nama barang (tanpa barcode)..."
           class="w-full bg-white border border-blue-300 rounded px-2 py-1 text-xs focus:border-blue-600 focus:outline-none">
         <div id="hasilCari" class="hidden max-h-36 overflow-y-auto bg-white border border-blue-200 rounded divide-y divide-slate-100"></div>
@@ -161,8 +161,15 @@
       </div>
 
       <p class="text-[11px] text-slate-600 text-center leading-snug">
-        Barang belum tersimpan. Ketik <b>Nama</b> atau <b>Kode/Part No</b> barang ini, atau klik <b>Batal</b> untuk scan ulang / cari di kotak biru.
+        Barang belum tersimpan. Batalkan untuk mencari di database, atau ketik manual di bawah.
       </p>
+
+      <button type="button" onclick="cancelDanCariMaster()"
+        class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl text-xs shadow">
+        🔍 Cancel &amp; Cari di Database
+      </button>
+
+      <p class="text-[10px] text-slate-400 text-center uppercase font-semibold pt-0.5">— atau ketik manual —</p>
 
       <div class="space-y-2">
         <div>
@@ -214,6 +221,7 @@
     const elPencatat = document.getElementById('pencatat');
     const elPenghitung = document.getElementById('penghitung');
     const elRak = document.getElementById('kodeRak');
+    const elBoxCariMaster = document.getElementById('boxCariMaster');
     const elCari = document.getElementById('cariInput');
     const elHasilCari = document.getElementById('hasilCari');
     const elBarcode = document.getElementById('barcodeInput');
@@ -455,7 +463,11 @@
             }
           },
           (decodedText) => {
-            if (menungguOk) return;
+            const sedangInputManual = document.activeElement === elCari
+              || document.activeElement === elQty
+              || elCari.value.trim().length > 0
+              || !elHasilCari.classList.contains('hidden');
+            if (menungguOk || sedangInputManual) return;
             menungguOk = true;
 
             const hasilBersih = String(decodedText || '').replace(/[\r\n\t]+/g, ' ').trim();
@@ -562,7 +574,7 @@
           catatKeLayar(data);
         } else if (data.status === 'NOT_FOUND') {
           bukaModalManualMaster(data);
-          tampilStatus('Tidak ada di Master. Lengkapi manual atau Batal.', 'warning');
+          tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
         } else {
           tampilStatus('Gagal: ' + data.message, 'error');
           bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi');
@@ -591,7 +603,6 @@
       elBtnSimpanManual.disabled = false;
       elBtnSimpanManual.textContent = 'Simpan Manual';
       elModalManual.classList.remove('hidden');
-      setTimeout(() => elManualNama.focus(), 100);
     }
 
     function batalModalManualMaster() {
@@ -601,6 +612,33 @@
       if (mode === 'MANUAL_QTY') elQty.value = '';
       menungguOk = false;
       tampilStatus('Dibatalkan (tidak tersimpan). Siap scan ulang / cari nama.', 'info');
+    }
+
+    function cancelDanCariMaster() {
+      const kodeDibatalkan = pendingNotFound ? pendingNotFound.barcode : elBarcode.value.trim();
+      elModalManual.classList.add('hidden');
+      pendingNotFound = null;
+      elBarcode.value = '';
+      if (mode === 'MANUAL_QTY') elQty.value = '';
+      menungguOk = false;
+
+      elCari.value = '';
+      elHasilCari.classList.add('hidden');
+      elHasilCari.innerHTML = '';
+
+      elBoxCariMaster.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      elBoxCariMaster.classList.add('ring-2', 'ring-blue-500');
+      setTimeout(() => {
+        elBoxCariMaster.classList.remove('ring-2', 'ring-blue-500');
+      }, 2500);
+
+      setTimeout(() => elCari.focus(), 150);
+      tampilStatus(
+        kodeDibatalkan
+          ? `Input "${kodeDibatalkan}" dibatalkan (tidak tersimpan). Silakan cari di database.`
+          : 'Input dibatalkan (tidak tersimpan). Silakan cari di database.',
+        'info'
+      );
     }
 
     async function simpanManualMaster() {
