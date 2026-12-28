@@ -37,12 +37,24 @@
 
   <main class="max-w-md mx-auto p-2 space-y-1.5">
 
-    <!-- Nama & Rak -->
-    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 grid grid-cols-2 gap-1.5">
-      <select id="karyawan"
-        class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:border-blue-600 focus:outline-none">
-        <option value="">Memuat nama...</option>
-      </select>
+    <!-- 2 Kategori Karyawan Wajib (Pencatat & Penghitung) + Kode Rak -->
+    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 space-y-1.5">
+      <div class="grid grid-cols-2 gap-1.5">
+        <div>
+          <label class="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Pencatat (Wajib)</label>
+          <select id="pencatat"
+            class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:border-blue-600 focus:outline-none">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Penghitung (Wajib)</label>
+          <select id="penghitung"
+            class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:border-blue-600 focus:outline-none">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+      </div>
       <input type="text" id="kodeRak" placeholder="Kode Rak (Cth: A1)"
         class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-bold uppercase focus:border-blue-600 focus:outline-none">
     </section>
@@ -141,7 +153,8 @@
     let timerCari = null;
     let rekapItem = {};
 
-    const elKaryawan = document.getElementById('karyawan');
+    const elPencatat = document.getElementById('pencatat');
+    const elPenghitung = document.getElementById('penghitung');
     const elRak = document.getElementById('kodeRak');
     const elCari = document.getElementById('cariInput');
     const elHasilCari = document.getElementById('hasilCari');
@@ -159,16 +172,16 @@
     const elModalBarcode = document.getElementById('modalBarcode');
     const elModalTotal = document.getElementById('modalTotal');
 
-function bunyiCetit() {
+    function bunyiCetit() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = 'square'; // Lebih nyaring & tegas seperti scanner kasir
-        osc.frequency.setValueAtTime(2200, audioCtx.currentTime); // Nada lebih tinggi
-        gain.gain.setValueAtTime(1.0, audioCtx.currentTime); // Volume maksimal (100%)
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12); // Durasi sedikit lebih panjang
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(2200, audioCtx.currentTime);
+        gain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start();
@@ -177,7 +190,8 @@ function bunyiCetit() {
     }
 
     elRak.value = localStorage.getItem('dp_rak') || '';
-    elKaryawan.addEventListener('change', () => localStorage.setItem('dp_staf', elKaryawan.value));
+    elPencatat.addEventListener('change', () => localStorage.setItem('dp_pencatat', elPencatat.value));
+    elPenghitung.addEventListener('change', () => localStorage.setItem('dp_penghitung', elPenghitung.value));
     elRak.addEventListener('input', () => localStorage.setItem('dp_rak', elRak.value.toUpperCase()));
 
     async function muatKaryawan() {
@@ -188,17 +202,28 @@ function bunyiCetit() {
           cache: 'no-store'
         });
         const data = await res.json();
-        elKaryawan.innerHTML = '<option value="">-- Pilih Nama --</option>';
-        (data.karyawan || []).forEach(nama => {
-          const opt = document.createElement('option');
-          opt.value = nama;
-          opt.textContent = nama;
-          elKaryawan.appendChild(opt);
-        });
-        const saved = localStorage.getItem('dp_staf');
-        if (saved) elKaryawan.value = saved;
+        const list = data.karyawan || [];
+
+        const isiDropdown = (el, label) => {
+          el.innerHTML = `<option value="">-- Pilih ${label} --</option>`;
+          list.forEach(nama => {
+            const opt = document.createElement('option');
+            opt.value = nama;
+            opt.textContent = nama;
+            el.appendChild(opt);
+          });
+        };
+
+        isiDropdown(elPencatat, 'Pencatat');
+        isiDropdown(elPenghitung, 'Penghitung');
+
+        const savedPencatat = localStorage.getItem('dp_pencatat');
+        const savedPenghitung = localStorage.getItem('dp_penghitung');
+        if (savedPencatat) elPencatat.value = savedPencatat;
+        if (savedPenghitung) elPenghitung.value = savedPenghitung;
       } catch (err) {
-        elKaryawan.innerHTML = '<option value="">Gagal memuat</option>';
+        elPencatat.innerHTML = '<option value="">Gagal memuat</option>';
+        elPenghitung.innerHTML = '<option value="">Gagal memuat</option>';
         tampilStatus('Gagal memuat daftar karyawan: ' + err.message, 'error');
       }
     }
@@ -315,13 +340,14 @@ function bunyiCetit() {
     }
 
     async function kirimKeSheets() {
-      const karyawan = elKaryawan.value.trim();
+      const pencatat = elPencatat.value.trim();
+      const penghitung = elPenghitung.value.trim();
       const kodeRak = elRak.value.trim().toUpperCase();
       const barcode = elBarcode.value.trim();
       const qty = mode === 'PLUS_ONE' ? 1 : Number(elQty.value);
 
-      if (!karyawan || !kodeRak || !barcode || !qty || qty <= 0) {
-        tampilStatus('Lengkapi Nama, Rak, Kode, & Qty!', 'error');
+      if (!pencatat || !penghitung || !kodeRak || !barcode || !qty || qty <= 0) {
+        tampilStatus('Wajib isi Pencatat, Penghitung, Rak, Kode, & Qty!', 'error');
         menungguOk = false;
         return;
       }
@@ -334,7 +360,7 @@ function bunyiCetit() {
           method: 'POST',
           redirect: 'follow',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ karyawan, kodeRak, barcode, qty, mode })
+          body: JSON.stringify({ pencatat, penghitung, kodeRak, barcode, qty, mode })
         });
         const data = await res.json();
 
