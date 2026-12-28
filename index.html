@@ -5,7 +5,7 @@
   <title>Live Scanner - Denso Perkasa</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     #reader {
       height: 160px !important;
@@ -55,10 +55,6 @@
           </select>
         </div>
       </div>
-      <button type="button" id="btnRetryKaryawan" onclick="muatKaryawan()"
-        class="hidden w-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded py-1 text-[11px] font-bold">
-        ↻ Muat Ulang Daftar Nama
-      </button>
       <input type="text" id="kodeRak" placeholder="Kode Rak (Cth: A1)"
         class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-bold uppercase focus:border-blue-600 focus:outline-none">
     </section>
@@ -93,4 +89,635 @@
           ▶ Nyalakan Kamera
         </button>
         <button type="button" onclick="stopKamera()"
-          class="bg-slate-600 hover:bg-slate-700 text-white font-bold py-1.
+          class="bg-slate-600 hover:bg-slate-700 text-white font-bold py-1.5 rounded text-xs">
+          ■ Berhenti
+        </button>
+      </div>
+
+      <!-- Cari Nama Barang Ringkas -->
+      <div class="bg-blue-50 border border-blue-200 rounded p-1.5 space-y-1">
+        <input type="text" id="cariInput" placeholder="🔍 Cari nama barang (tanpa barcode)..."
+          class="w-full bg-white border border-blue-300 rounded px-2 py-1 text-xs focus:border-blue-600 focus:outline-none">
+        <div id="hasilCari" class="hidden max-h-36 overflow-y-auto bg-white border border-blue-200 rounded divide-y divide-slate-100"></div>
+      </div>
+
+      <!-- Hasil Scan / Kode Barang (Terkunci / Otomatis) -->
+      <input type="text" id="barcodeInput" readonly
+        placeholder="Hasil scan / pilih dari pencarian..."
+        class="w-full bg-slate-200 border border-slate-300 rounded px-2 py-1.5 text-sm font-mono font-bold text-slate-700 cursor-not-allowed focus:outline-none">
+
+      <!-- Baris Sejajar: Qty + Tombol Simpan -->
+      <div class="flex gap-1.5 items-stretch">
+        <div id="boxQty" class="hidden w-24 shrink-0">
+          <input type="number" id="qtyInput" min="1" value="1" inputmode="numeric" placeholder="Qty"
+            class="w-full h-full bg-slate-50 border-2 border-slate-300 rounded px-2 py-1.5 text-base font-bold text-center focus:border-blue-600 focus:outline-none">
+        </div>
+        <button type="button" id="btnKirim" onclick="kirimKeSheets()"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded text-sm">
+          SIMPAN KE SHEETS
+        </button>
+      </div>
+
+      <div id="statusBox" class="hidden rounded p-1.5 text-xs font-semibold text-center"></div>
+    </section>
+
+    <!-- Rekap Riwayat Scan -->
+    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200">
+      <div class="flex justify-between items-center mb-1">
+        <h2 class="text-[11px] font-bold text-slate-500 uppercase">Rekap Scan Sesi Ini</h2>
+        <button type="button" onclick="resetRekapLayar()" class="text-[11px] text-red-500 font-semibold">Reset Layar</button>
+      </div>
+      <div id="riwayat" class="divide-y divide-slate-100 text-xs max-h-48 overflow-y-auto">
+        <p class="text-slate-400 text-[11px] text-center py-2">Belum ada data.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL KONFIRMASI -->
+  <div id="modalKonfirmasi" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-4 text-center shadow-2xl space-y-2.5">
+      <div id="modalIcon" class="text-3xl">✅</div>
+      <h3 id="modalJudul" class="text-base font-bold text-slate-900">Tersimpan!</h3>
+      <div class="bg-slate-100 rounded-xl p-2.5 space-y-0.5">
+        <p id="modalNama" class="font-bold text-slate-800 text-xs leading-snug">-</p>
+        <p id="modalBarcode" class="font-mono text-[11px] text-slate-500">-</p>
+        <p id="modalTotal" class="text-emerald-700 font-bold text-sm pt-1">-</p>
+      </div>
+      <button type="button" onclick="tutupModalLanjutScan()"
+        class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl text-sm shadow">
+        OK, LANJUT SCAN
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL INPUT MANUAL (Muncul jika barcode tidak terdaftar di Master_Stok) -->
+  <div id="modalManualMaster" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start sm:items-center justify-center p-3 pt-8 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl space-y-2.5">
+      <div class="text-center space-y-0.5">
+        <div class="text-2xl">⚠️</div>
+        <h3 class="text-sm font-bold text-slate-900">Tidak Terdaftar di Master</h3>
+        <p id="manualScanInfo" class="text-[11px] font-mono bg-amber-50 text-amber-800 border border-amber-200 rounded px-2 py-1 break-all">-</p>
+      </div>
+
+      <p class="text-[11px] text-slate-600 text-center leading-snug">
+        Barang belum tersimpan. Ketik <b>Nama</b> atau <b>Kode/Part No</b> barang ini, atau klik <b>Batal</b> untuk scan ulang / cari di kotak biru.
+      </p>
+
+      <div class="space-y-2">
+        <div>
+          <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Nama Barang</label>
+          <input type="text" id="manualNamaInput" placeholder="Cth: Aki GS GTZ7S"
+            class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none">
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <div class="col-span-2">
+            <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Kode / Part No (Opsional)</label>
+            <input type="text" id="manualKodeInput" placeholder="Cth: 27601-46G10-000"
+              class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono uppercase focus:border-blue-600 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Qty</label>
+            <input type="number" id="manualQtyInput" min="1" inputmode="numeric"
+              class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1.5 text-xs font-bold text-center focus:border-blue-600 focus:outline-none">
+          </div>
+        </div>
+      </div>
+
+      <p id="manualError" class="hidden text-[11px] text-red-600 font-semibold text-center"></p>
+
+      <div class="grid grid-cols-2 gap-1.5 pt-1">
+        <button type="button" onclick="batalModalManualMaster()"
+          class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-2 rounded-xl text-xs">
+          Batal / Scan Ulang
+        </button>
+        <button type="button" id="btnSimpanManual" onclick="simpanManualMaster()"
+          class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 rounded-xl text-xs">
+          Simpan Manual
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxubntn2tJ1VZQZ-ob7cy8KVZTFV6TRqvXE2zlxtcLFH43xSAZLyeiui5DAeZCSUPjh/exec';
+
+    let mode = 'PLUS_ONE';
+    let totalPcs = 0;
+    let scanner = null;
+    let menungguOk = false;
+    let audioCtx = null;
+    let timerCari = null;
+    let rekapItem = {};
+    let pendingNotFound = null;
+
+    const elPencatat = document.getElementById('pencatat');
+    const elPenghitung = document.getElementById('penghitung');
+    const elRak = document.getElementById('kodeRak');
+    const elCari = document.getElementById('cariInput');
+    const elHasilCari = document.getElementById('hasilCari');
+    const elBarcode = document.getElementById('barcodeInput');
+    const elQty = document.getElementById('qtyInput');
+    const elBoxQty = document.getElementById('boxQty');
+    const elBtnKirim = document.getElementById('btnKirim');
+    const elStatus = document.getElementById('statusBox');
+    const elRiwayat = document.getElementById('riwayat');
+    const elCounter = document.getElementById('counter');
+
+    const elModal = document.getElementById('modalKonfirmasi');
+    const elModalIcon = document.getElementById('modalIcon');
+    const elModalJudul = document.getElementById('modalJudul');
+    const elModalNama = document.getElementById('modalNama');
+    const elModalBarcode = document.getElementById('modalBarcode');
+    const elModalTotal = document.getElementById('modalTotal');
+
+    const elModalManual = document.getElementById('modalManualMaster');
+    const elManualScanInfo = document.getElementById('manualScanInfo');
+    const elManualNama = document.getElementById('manualNamaInput');
+    const elManualKode = document.getElementById('manualKodeInput');
+    const elManualQty = document.getElementById('manualQtyInput');
+    const elManualError = document.getElementById('manualError');
+    const elBtnSimpanManual = document.getElementById('btnSimpanManual');
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function daftarFormatBarcode() {
+      if (typeof Html5QrcodeSupportedFormats === 'undefined') return undefined;
+      const namaFormat = [
+        'EAN_13',
+        'EAN_8',
+        'UPC_A',
+        'UPC_E',
+        'CODE_128',
+        'CODE_39',
+        'CODE_93',
+        'CODABAR',
+        'ITF',
+        'PDF_417',
+        'QR_CODE',
+        'DATA_MATRIX',
+        'AZTEC',
+        'RSS_14',
+        'RSS_EXPANDED'
+      ];
+      return namaFormat
+        .map(k => Html5QrcodeSupportedFormats[k])
+        .filter(v => v !== undefined);
+    }
+
+    function bunyiCetit() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(2200, audioCtx.currentTime);
+        gain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.12);
+      } catch (e) {}
+    }
+
+    function cekNamaKembar(yangDiubah) {
+      if (elPencatat.value && elPenghitung.value && elPencatat.value.toLowerCase() === elPenghitung.value.toLowerCase()) {
+        tampilStatus('Pencatat dan Penghitung tidak boleh orang yang sama!', 'error');
+        yangDiubah.value = '';
+        if (yangDiubah === elPencatat) localStorage.removeItem('dp_pencatat');
+        else localStorage.removeItem('dp_penghitung');
+        return false;
+      }
+      return true;
+    }
+
+    elRak.value = localStorage.getItem('dp_rak') || '';
+    elPencatat.addEventListener('change', () => {
+      if (cekNamaKembar(elPencatat)) {
+        localStorage.setItem('dp_pencatat', elPencatat.value);
+      }
+    });
+    elPenghitung.addEventListener('change', () => {
+      if (cekNamaKembar(elPenghitung)) {
+        localStorage.setItem('dp_penghitung', elPenghitung.value);
+      }
+    });
+    elRak.addEventListener('input', () => localStorage.setItem('dp_rak', elRak.value.toUpperCase()));
+
+    async function muatKaryawan() {
+      try {
+        const res = await fetch(API_URL + '?action=karyawan', {
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store'
+        });
+        const data = await res.json();
+        const list = data.karyawan || [];
+
+        const isiDropdown = (el, label) => {
+          el.innerHTML = `<option value="">-- Pilih ${label} --</option>`;
+          list.forEach(nama => {
+            const opt = document.createElement('option');
+            opt.value = nama;
+            opt.textContent = nama;
+            el.appendChild(opt);
+          });
+        };
+
+        isiDropdown(elPencatat, 'Pencatat');
+        isiDropdown(elPenghitung, 'Penghitung');
+
+        const savedPencatat = localStorage.getItem('dp_pencatat');
+        const savedPenghitung = localStorage.getItem('dp_penghitung');
+        if (savedPencatat) elPencatat.value = savedPencatat;
+        if (savedPenghitung && savedPenghitung !== savedPencatat) {
+          elPenghitung.value = savedPenghitung;
+        }
+      } catch (err) {
+        elPencatat.innerHTML = '<option value="">Gagal memuat</option>';
+        elPenghitung.innerHTML = '<option value="">Gagal memuat</option>';
+        tampilStatus('Gagal memuat daftar karyawan: ' + err.message, 'error');
+      }
+    }
+    muatKaryawan();
+
+    elCari.addEventListener('input', () => {
+      clearTimeout(timerCari);
+      const q = elCari.value.trim();
+      if (q.length < 2) {
+        elHasilCari.classList.add('hidden');
+        elHasilCari.innerHTML = '';
+        return;
+      }
+      elHasilCari.classList.remove('hidden');
+      elHasilCari.innerHTML = '<p class="text-[11px] text-slate-400 p-2 text-center">Mencari...</p>';
+
+      timerCari = setTimeout(async () => {
+        try {
+          const res = await fetch(API_URL + '?action=cari&q=' + encodeURIComponent(q), {
+            method: 'GET',
+            redirect: 'follow',
+            cache: 'no-store'
+          });
+          const data = await res.json();
+          const list = data.hasil || [];
+
+          if (list.length === 0) {
+            elHasilCari.innerHTML = '<p class="text-[11px] text-slate-500 p-2 text-center">Barang tidak ditemukan.</p>';
+            return;
+          }
+
+          elHasilCari.innerHTML = '';
+          list.forEach(item => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'w-full text-left p-2 hover:bg-blue-50 active:bg-blue-100';
+            btn.innerHTML = `
+              <p class="text-[11px] font-bold text-slate-800">${escapeHtml(item.nama)}</p>
+              <p class="text-[10px] font-mono text-slate-500">Kode: ${escapeHtml(item.barcode)}</p>
+            `;
+            btn.onclick = () => pilihBarangDariPencarian(item);
+            elHasilCari.appendChild(btn);
+          });
+        } catch (err) {
+          elHasilCari.innerHTML = '<p class="text-[11px] text-red-500 p-2 text-center">Gagal: ' + escapeHtml(err.message) + '</p>';
+        }
+      }, 400);
+    });
+
+    function pilihBarangDariPencarian(item) {
+      elBarcode.value = item.barcode;
+      elCari.value = '';
+      elHasilCari.classList.add('hidden');
+      elHasilCari.innerHTML = '';
+
+      setMode('MANUAL_QTY');
+      elQty.focus();
+      tampilStatus('Dipilih: ' + item.nama, 'info');
+    }
+
+    function setMode(m) {
+      mode = m;
+      document.getElementById('btnPlus').className = m === 'PLUS_ONE'
+        ? 'py-1 rounded text-xs font-bold border bg-blue-900 text-white border-blue-900'
+        : 'py-1 rounded text-xs font-bold border bg-white text-slate-600 border-slate-300';
+      document.getElementById('btnManual').className = m === 'MANUAL_QTY'
+        ? 'py-1 rounded text-xs font-bold border bg-blue-900 text-white border-blue-900'
+        : 'py-1 rounded text-xs font-bold border bg-white text-slate-600 border-slate-300';
+      elBoxQty.classList.toggle('hidden', m === 'PLUS_ONE');
+      elQty.value = m === 'PLUS_ONE' ? 1 : '';
+    }
+
+    async function mulaiKamera() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
+
+      if (scanner && scanner.isScanning) {
+        tampilStatus('Kamera sudah aktif.', 'info');
+        return;
+      }
+
+      try {
+        if (!scanner) {
+          const formats = daftarFormatBarcode();
+          const initConfig = {
+            experimentalFeatures: {
+              useBarCodeDetectorIfSupported: true
+            },
+            verbose: false
+          };
+          if (formats && formats.length > 0) {
+            initConfig.formatsToSupport = formats;
+          }
+          scanner = new Html5Qrcode('reader', initConfig);
+        }
+
+        tampilStatus('Membuka kamera...', 'info');
+        await scanner.start(
+          { facingMode: 'environment' },
+          {
+            fps: 12,
+            videoConstraints: {
+              facingMode: 'environment',
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            }
+          },
+          (decodedText) => {
+            if (menungguOk) return;
+            menungguOk = true;
+
+            const hasilBersih = String(decodedText || '').replace(/[\r\n\t]+/g, ' ').trim();
+            bunyiCetit();
+            if (navigator.vibrate) navigator.vibrate(80);
+
+            elBarcode.value = hasilBersih;
+            tampilStatus('Terbaca: ' + hasilBersih, 'success');
+
+            if (mode === 'PLUS_ONE') {
+              kirimKeSheets();
+            } else {
+              elQty.focus();
+            }
+          },
+          () => {}
+        );
+
+        try {
+          await scanner.applyVideoConstraints({
+            advanced: [{ focusMode: 'continuous' }]
+          });
+        } catch (e) {}
+
+        tampilStatus('Arahkan barcode ke kamera (jarak ±15–20 cm).', 'info');
+      } catch (err) {
+        tampilStatus('Gagal buka kamera: ' + err, 'error');
+      }
+    }
+
+    async function stopKamera() {
+      if (scanner && scanner.isScanning) {
+        await scanner.stop();
+        tampilStatus('Kamera dimatikan.', 'info');
+      }
+    }
+
+    function catatKeLayar(data) {
+      totalPcs += data.qty;
+      elCounter.textContent = totalPcs + ' pcs';
+
+      if (rekapItem[data.barcode]) {
+        rekapItem[data.barcode].qty += data.qty;
+        rekapItem[data.barcode].waktu = data.waktu;
+        rekapItem[data.barcode].rak = data.kodeRak;
+      } else {
+        rekapItem[data.barcode] = {
+          barcode: data.barcode,
+          nama: data.namaBarang,
+          qty: data.qty,
+          rak: data.kodeRak,
+          waktu: data.waktu,
+          ditemukan: data.ditemukan
+        };
+      }
+
+      renderRekap();
+      elBarcode.value = '';
+      if (mode === 'MANUAL_QTY') elQty.value = '';
+
+      bukaModalKonfirmasi(
+        data.ditemukan ? '✅' : '⚠️',
+        data.ditemukan ? 'Berhasil Tersimpan!' : 'Tersimpan (Input Manual)',
+        data.namaBarang,
+        `${data.barcode} • ${data.kodeRak}`,
+        `+${data.qty} pcs (Total sesi: ${rekapItem[data.barcode].qty} pcs)`
+      );
+      tampilStatus('Menunggu klik OK...', 'info');
+    }
+
+    async function kirimKeSheets() {
+      const pencatat = elPencatat.value.trim();
+      const penghitung = elPenghitung.value.trim();
+      const kodeRak = elRak.value.trim().toUpperCase();
+      const barcode = elBarcode.value.trim();
+      const qty = mode === 'PLUS_ONE' ? 1 : Number(elQty.value);
+
+      if (!pencatat || !penghitung || !kodeRak || !barcode || !qty || qty <= 0) {
+        tampilStatus('Wajib isi Pencatat, Penghitung, Rak, Kode, & Qty!', 'error');
+        menungguOk = false;
+        return;
+      }
+
+      if (pencatat.toLowerCase() === penghitung.toLowerCase()) {
+        tampilStatus('Pencatat dan Penghitung tidak boleh sama!', 'error');
+        menungguOk = false;
+        return;
+      }
+
+      menungguOk = true;
+      elBtnKirim.disabled = true;
+      tampilStatus('Mengecek & menyimpan...', 'info');
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ pencatat, penghitung, kodeRak, barcode, qty, mode })
+        });
+        const data = await res.json();
+
+        if (data.status === 'OK') {
+          catatKeLayar(data);
+        } else if (data.status === 'NOT_FOUND') {
+          bukaModalManualMaster(data);
+          tampilStatus('Tidak ada di Master. Lengkapi manual atau Batal.', 'warning');
+        } else {
+          tampilStatus('Gagal: ' + data.message, 'error');
+          bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi');
+        }
+      } catch (err) {
+        tampilStatus('Gagal kirim: ' + err.message, 'error');
+        bukaModalKonfirmasi('❌', 'Koneksi Bermasalah', err.message, barcode, 'Cek sinyal lalu coba lagi');
+      } finally {
+        elBtnKirim.disabled = false;
+      }
+    }
+
+    function bukaModalManualMaster(data) {
+      pendingNotFound = {
+        barcode: data.barcode,
+        qty: data.qty,
+        kodeRak: data.kodeRak,
+        mode: data.mode
+      };
+      elManualScanInfo.textContent = `Scan: ${data.barcode} • Rak ${data.kodeRak}`;
+      elManualNama.value = '';
+      elManualKode.value = '';
+      elManualQty.value = data.qty;
+      elManualError.classList.add('hidden');
+      elManualError.textContent = '';
+      elBtnSimpanManual.disabled = false;
+      elBtnSimpanManual.textContent = 'Simpan Manual';
+      elModalManual.classList.remove('hidden');
+      setTimeout(() => elManualNama.focus(), 100);
+    }
+
+    function batalModalManualMaster() {
+      elModalManual.classList.add('hidden');
+      pendingNotFound = null;
+      elBarcode.value = '';
+      if (mode === 'MANUAL_QTY') elQty.value = '';
+      menungguOk = false;
+      tampilStatus('Dibatalkan (tidak tersimpan). Siap scan ulang / cari nama.', 'info');
+    }
+
+    async function simpanManualMaster() {
+      if (!pendingNotFound) return;
+
+      const pencatat = elPencatat.value.trim();
+      const penghitung = elPenghitung.value.trim();
+      const namaManual = elManualNama.value.trim();
+      const kodeManual = elManualKode.value.trim().toUpperCase();
+      const qtyBaru = Number(elManualQty.value);
+
+      if (!namaManual && !kodeManual) {
+        elManualError.textContent = 'Isi minimal Nama Barang atau Kode Barang.';
+        elManualError.classList.remove('hidden');
+        return;
+      }
+
+      if (!qtyBaru || qtyBaru <= 0) {
+        elManualError.textContent = 'Qty harus lebih dari 0.';
+        elManualError.classList.remove('hidden');
+        return;
+      }
+
+      elManualError.classList.add('hidden');
+      elBtnSimpanManual.disabled = true;
+      elBtnSimpanManual.textContent = 'Menyimpan...';
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            pencatat,
+            penghitung,
+            kodeRak: pendingNotFound.kodeRak,
+            barcode: pendingNotFound.barcode,
+            qty: qtyBaru,
+            mode: pendingNotFound.mode,
+            namaManual,
+            kodeManual,
+            paksaSimpan: true
+          })
+        });
+        const data = await res.json();
+
+        if (data.status === 'OK') {
+          elModalManual.classList.add('hidden');
+          pendingNotFound = null;
+          catatKeLayar(data);
+        } else {
+          elManualError.textContent = 'Gagal: ' + data.message;
+          elManualError.classList.remove('hidden');
+        }
+      } catch (err) {
+        elManualError.textContent = 'Koneksi bermasalah: ' + err.message;
+        elManualError.classList.remove('hidden');
+      } finally {
+        elBtnSimpanManual.disabled = false;
+        elBtnSimpanManual.textContent = 'Simpan Manual';
+      }
+    }
+
+    function bukaModalKonfirmasi(icon, judul, nama, barcode, total) {
+      elModalIcon.textContent = icon;
+      elModalJudul.textContent = judul;
+      elModalNama.textContent = nama;
+      elModalBarcode.textContent = barcode;
+      elModalTotal.textContent = total;
+      elModal.classList.remove('hidden');
+    }
+
+    function tutupModalLanjutScan() {
+      elModal.classList.add('hidden');
+      menungguOk = false;
+      tampilStatus('Siap! Scan barcode berikutnya.', 'info');
+    }
+
+    function renderRekap() {
+      const list = Object.values(rekapItem);
+      if (list.length === 0) {
+        elRiwayat.innerHTML = '<p class="text-slate-400 text-[11px] text-center py-2">Belum ada data.</p>';
+        return;
+      }
+
+      list.sort((a, b) => b.waktu.localeCompare(a.waktu));
+
+      elRiwayat.innerHTML = list.map(item => `
+        <div class="py-1.5 flex justify-between items-center gap-2">
+          <div class="min-w-0">
+            <p class="font-semibold truncate text-slate-800">${escapeHtml(item.nama)}</p>
+            <p class="text-[10px] text-slate-500 font-mono">${escapeHtml(item.barcode)} • ${escapeHtml(item.rak)} • ${escapeHtml(item.waktu)}</p>
+          </div>
+          <span class="shrink-0 font-bold px-2 py-0.5 rounded text-[11px] ${item.ditemukan ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+            ${item.qty} pcs
+          </span>
+        </div>
+      `).join('');
+    }
+
+    function resetRekapLayar() {
+      rekapItem = {};
+      totalPcs = 0;
+      elCounter.textContent = '0 pcs';
+      renderRekap();
+    }
+
+    function tampilStatus(msg, tipe) {
+      elStatus.className = 'rounded p-1.5 text-xs font-semibold text-center ' + (
+        tipe === 'success' ? 'bg-emerald-100 text-emerald-800' :
+        tipe === 'warning' ? 'bg-amber-100 text-amber-800' :
+        tipe === 'error'   ? 'bg-red-100 text-red-800' :
+                             'bg-blue-100 text-blue-800'
+      );
+      elStatus.textContent = msg;
+      elStatus.classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
