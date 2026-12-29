@@ -1,1830 +1,715 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <title>Live Scanner - Denso Perkasa</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Mesin ZXing-C++ (WebAssembly) — kuat untuk barcode 1D panjang, tipis, miring, & minim cahaya -->
-  <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@2/dist/iife/reader/index.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Stock Opname Denso Perkasa</title>
   <style>
-    #videoWrap {
-      position: relative;
-      width: 100%;
-      background: #000;
-      overflow: hidden;
-      min-height: 170px;
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 10px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .app {
+      max-width: 480px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
       display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: space-between;
+      gap: 6px;
     }
-    #videoScan {
+    .header h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:active { opacity: 0.75; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-success { background: var(--success); color: #fff; border-color: var(--success); }
+    .btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .btn-sm { padding: 5px 8px; font-size: 12px; }
+
+    .controls-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .controls-row .btn { flex: 1; text-align: center; white-space: nowrap; }
+
+    /* ===== KOTAK KAMERA RAMPING ===== */
+    .scanner-box {
+      position: relative;
       width: 100%;
-      height: auto;
-      display: block;
+      height: clamp(145px, 22vh, 185px);
+      max-height: 185px;
+      overflow: hidden;
+      border-radius: 12px;
+      background: #000;
+      transition: height 0.2s ease;
     }
-    #scanOverlay1D, #scanOverlayAll {
-      pointer-events: none;
+    .scanner-box.hasil-aktif {
+      height: 80px;
+    }
+    .scanner-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+    .scanner-box::after {
+      content: "";
       position: absolute;
-      inset: 0;
+      left: 8%;
+      right: 8%;
+      top: 50%;
+      height: 2px;
+      background: rgba(255, 59, 48, 0.9);
+      transform: translateY(-50%);
+      pointer-events: none;
     }
+    .scanner-status {
+      position: absolute;
+      bottom: 6px;
+      left: 8px;
+      right: 8px;
+      background: rgba(15, 23, 42, 0.68);
+      color: #fff;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .hidden { display: none !important; }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .field { flex: 1; }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    input, select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+    .item-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0 0 4px 0;
+      line-height: 1.25;
+    }
+    .item-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+    .badge-warn { background: #fee2e2; color: #991b1b; }
+
+    .qty-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .qty-box input {
+      text-align: center;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .qty-box .btn {
+      min-width: 44px;
+      height: 40px;
+      font-size: 18px;
+      padding: 0;
+    }
+    .zoom-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .zoom-row input[type="range"] { flex: 1; padding: 0; }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 999;
+      max-width: 92vw;
+      text-align: center;
+    }
+    .search-list {
+      max-height: 180px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-top: 6px;
+    }
+    .search-item {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .search-item:last-child { border-bottom: none; }
+    .search-item:active { background: #eff6ff; }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-800 min-h-screen pb-6">
-
-  <!-- Header Ringkas -->
-  <header class="bg-blue-900 text-white px-3 py-1.5 shadow sticky top-0 z-30">
-    <div class="max-w-md mx-auto flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <h1 class="font-bold text-sm leading-none">DENSO PERKASA</h1>
-        <span class="text-[10px] text-blue-200">Stock Opname</span>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <span id="badgeEngine" class="text-[9px] bg-blue-700/80 text-blue-100 px-1.5 py-0.5 rounded font-semibold">ZXing-C++</span>
-        <span class="text-[11px] bg-blue-800 px-2 py-0.5 rounded-full font-mono" id="counter">0 pcs</span>
-      </div>
-    </div>
-  </header>
-
-  <main class="max-w-md mx-auto p-2 space-y-1.5">
-
-    <!-- 2 Kategori Karyawan Wajib (Pencatat & Penghitung, Tidak Boleh Sama) + Tombol Tukar + Kode Rak -->
-    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 space-y-1.5">
-      <div class="grid grid-cols-[1fr_auto_1fr] gap-1.5 items-end">
-        <div class="min-w-0">
-          <label class="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Pencatat (Wajib)</label>
-          <select id="pencatat"
-            class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:border-blue-600 focus:outline-none">
-            <option value="">Memuat...</option>
-          </select>
-        </div>
-        <button type="button" id="btnTukar" onclick="tukarPencatatPenghitung()"
-          title="Tukar Pencatat dan Penghitung"
-          class="bg-blue-50 hover:bg-blue-100 active:bg-blue-200 border border-blue-300 text-blue-900 font-bold px-2 py-1 rounded text-xs leading-none h-[26px] flex items-center justify-center">
-          ⇄
-        </button>
-        <div class="min-w-0">
-          <label class="block text-[9px] font-bold text-slate-500 uppercase mb-0.5">Penghitung (Wajib)</label>
-          <select id="penghitung"
-            class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold focus:border-blue-600 focus:outline-none">
-            <option value="">Memuat...</option>
-          </select>
-        </div>
-      </div>
-      <input type="text" id="kodeRak" placeholder="Kode Rak (Cth: A1)"
-        class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-bold uppercase focus:border-blue-600 focus:outline-none">
-    </section>
-
-    <!-- Panel Utama -->
-    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 space-y-1.5">
-
-      <!-- Mode Scan + Pilihan Lensa -->
-      <div class="flex items-center gap-1.5">
-        <div class="grid grid-cols-2 rounded overflow-hidden border border-slate-300 shrink-0 text-[10px] font-bold">
-          <button type="button" id="btnMode1D" onclick="ubahModeBarcode('1D')"
-            class="px-2 py-1 bg-blue-900 text-white">
-            1D Panjang
-          </button>
-          <button type="button" id="btnModeAll" onclick="ubahModeBarcode('ALL')"
-            class="px-2 py-1 bg-slate-50 text-slate-600">
-            Semua (1D+2D)
-          </button>
-        </div>
-        <select id="pilihKamera" onchange="gantiKamera()"
-          class="hidden flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded px-1.5 py-1 text-[10px] font-semibold focus:border-blue-600 focus:outline-none">
-        </select>
-      </div>
-
-      <!-- Area Kamera -->
-      <div id="videoWrap" class="rounded">
-        <video id="videoScan" autoplay playsinline muted></video>
-        <p id="placeholderKamera" class="absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-semibold px-4 text-center">
-          Tekan "▶ Kamera" untuk mulai scan, atau "📸 Foto Tajam" untuk label sulit
-        </p>
-
-        <!-- Panduan visual Mode 1D Panjang (selaras tepat dengan ROI tengah 34% tinggi frame) -->
-        <div id="scanOverlay1D" class="hidden">
-          <div class="absolute inset-x-0 top-0 h-[33%] bg-black/45"></div>
-          <div class="absolute inset-x-0 bottom-0 h-[33%] bg-black/45"></div>
-          <div class="absolute inset-x-2 top-[33%] bottom-[33%] border-2 border-emerald-400/90 rounded"></div>
-          <div class="absolute inset-x-4 top-1/2 -translate-y-1/2 h-[2px] bg-red-500/80"></div>
-        </div>
-
-        <!-- Panduan visual Mode Semua (1D + QR/2D) -->
-        <div id="scanOverlayAll" class="hidden flex items-center justify-center">
-          <div class="w-[82%] h-[78%] border-2 border-sky-400/90 rounded-lg relative">
-            <div class="absolute inset-x-2 top-1/2 -translate-y-1/2 h-[2px] bg-red-500/70"></div>
-          </div>
-        </div>
-
-        <!-- Label Mode / Status Singkat di sudut kamera -->
-        <div id="labelModeKamera"
-          class="pointer-events-none absolute top-1 left-1.5 bg-black/65 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded">
-          ZXing-C++ • 1D Panjang
-        </div>
-        <!-- Indikator kamera terjeda sementara (saat isi Qty) -->
-        <div id="labelJedaKamera"
-          class="hidden pointer-events-none absolute bottom-1 right-1.5 bg-amber-500/90 text-slate-950 text-[9px] font-bold px-1.5 py-0.5 rounded">
-          Jeda (isi Qty / Cancel)
-        </div>
-      </div>
-
-      <!-- Input kamera resolusi penuh untuk Foto Tajam -->
-      <input type="file" id="inputFotoBarcode" accept="image/*" capture="environment" class="hidden" onchange="prosesFotoBarcode(event)">
-
-      <!-- Tombol Kontrol Kamera -->
-      <div class="grid grid-cols-3 gap-1.5">
-        <button type="button" onclick="mulaiKamera()"
-          class="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white font-bold py-1.5 rounded text-xs">
-          ▶ Kamera
-        </button>
-        <button type="button" onclick="bukaFotoTajam()"
-          class="bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold py-1.5 rounded text-xs">
-          📸 Foto Tajam
-        </button>
-        <button type="button" onclick="stopKamera()"
-          class="bg-slate-600 hover:bg-slate-700 active:bg-slate-800 text-white font-bold py-1.5 rounded text-xs">
-          ■ Berhenti
-        </button>
-      </div>
-
-      <!-- Kontrol Tambahan Kamera (muncul otomatis jika didukung HP: Zoom, Lampu, Fokus) -->
-      <div id="panelKontrolKamera" class="hidden bg-slate-50 border border-slate-200 rounded p-1.5 space-y-1.5">
-        <div id="wrapZoom" class="hidden flex items-center gap-1.5">
-          <span class="text-[10px] font-bold text-slate-600 shrink-0 w-16">Zoom <span id="zoomLabel">1.0x</span></span>
-          <input type="range" id="zoomSlider" min="1" max="3" step="0.1" value="1"
-            oninput="aturZoom(this.value)"
-            class="flex-1 accent-blue-900">
-          <button type="button" onclick="aturZoomPreset(1)" class="text-[10px] font-bold bg-white border border-slate-300 rounded px-1.5 py-0.5">1x</button>
-          <button type="button" onclick="aturZoomPreset(1.5)" class="text-[10px] font-bold bg-white border border-slate-300 rounded px-1.5 py-0.5">1.5x</button>
-          <button type="button" onclick="aturZoomPreset(2)" class="text-[10px] font-bold bg-white border border-slate-300 rounded px-1.5 py-0.5">2x</button>
-        </div>
-        <div class="flex gap-1.5">
-          <button type="button" id="btnTorch" onclick="toggleTorch()"
-            class="hidden flex-1 bg-white hover:bg-amber-50 border border-slate-300 text-slate-700 font-bold py-1 rounded text-[11px]">
-            🔦 Lampu: Mati
-          </button>
-          <button type="button" id="btnFokus" onclick="picuFokus()"
-            class="hidden flex-1 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 font-bold py-1 rounded text-[11px]">
-            🎯 Fokus Ulang
-          </button>
-        </div>
-      </div>
-
-      <!-- Cari Nama Barang Ringkas -->
-      <div id="boxCariMaster" class="bg-blue-50 border border-blue-200 rounded p-1.5 space-y-1">
-        <input type="text" id="cariInput" placeholder="🔍 Cari nama barang (tanpa barcode)..."
-          class="w-full bg-white border border-blue-300 rounded px-2 py-1 text-xs focus:border-blue-600 focus:outline-none">
-        <div id="hasilCari" class="hidden max-h-36 overflow-y-auto bg-white border border-blue-200 rounded divide-y divide-slate-100"></div>
-      </div>
-
-      <!-- Info Barang Aktif -->
-      <div id="infoBarangScan" class="hidden items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded px-2 py-1 text-[11px]">
-        <span id="teksInfoBarang" class="truncate font-semibold text-slate-800">-</span>
-        <button type="button" id="btnUbahNamaLokal" onclick="bukaEditNamaLokal()"
-          class="hidden shrink-0 text-[10px] font-bold text-blue-800 underline">
-          Ubah nama
-        </button>
-      </div>
-
-      <!-- Hasil Scan / Kode Barang + Tombol Cancel -->
-      <div class="flex gap-1.5 items-stretch">
-        <input type="text" id="barcodeInput" readonly
-          placeholder="Hasil scan / pilih dari pencarian..."
-          class="flex-1 min-w-0 bg-slate-200 border border-slate-300 rounded px-2 py-1.5 text-sm font-mono font-bold text-slate-700 cursor-not-allowed focus:outline-none">
-        <button type="button" id="btnBatalScan" onclick="batalScanSaatIni()"
-          class="hidden shrink-0 bg-red-500 hover:bg-red-600 active:bg-red-700 text-white font-bold px-3 rounded text-xs">
-          ✕ Cancel
-        </button>
-      </div>
-
-      <!-- Baris Sejajar: Qty Manual + Tombol Simpan -->
-      <div class="flex gap-1.5 items-stretch">
-        <div id="boxQty" class="w-24 shrink-0">
-          <input type="number" id="qtyInput" min="1" value="" inputmode="numeric" placeholder="Qty"
-            class="w-full h-full bg-slate-50 border-2 border-slate-300 rounded px-2 py-1.5 text-base font-bold text-center focus:border-blue-600 focus:outline-none">
-        </div>
-        <button type="button" id="btnKirim" onclick="kirimKeSheets()"
-          class="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-2 rounded text-sm">
-          SIMPAN KE SHEETS
-        </button>
-      </div>
-
-      <div id="statusBox" class="hidden rounded p-1.5 text-xs font-semibold text-center"></div>
-    </section>
-
-    <!-- Rekap Riwayat Scan -->
-    <section class="bg-white rounded-lg p-2 shadow-sm border border-slate-200">
-      <div class="flex justify-between items-center mb-1">
-        <h2 class="text-[11px] font-bold text-slate-500 uppercase">Rekap Scan Sesi Ini</h2>
-        <button type="button" onclick="resetRekapLayar()" class="text-[11px] text-red-500 font-semibold">Reset Layar</button>
-      </div>
-      <div id="riwayat" class="divide-y divide-slate-100 text-xs max-h-48 overflow-y-auto">
-        <p class="text-slate-400 text-[11px] text-center py-2">Belum ada data.</p>
-      </div>
-    </section>
-
-  </main>
-
-  <!-- MODAL KONFIRMASI -->
-  <div id="modalKonfirmasi" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-4 text-center shadow-2xl space-y-2.5">
-      <div id="modalIcon" class="text-3xl">✅</div>
-      <h3 id="modalJudul" class="text-base font-bold text-slate-900">Tersimpan!</h3>
-      <div class="bg-slate-100 rounded-xl p-2.5 space-y-0.5">
-        <p id="modalNama" class="font-bold text-slate-800 text-xs leading-snug">-</p>
-        <p id="modalBarcode" class="font-mono text-[11px] text-slate-500">-</p>
-        <p id="modalTotal" class="text-emerald-700 font-bold text-sm pt-1">-</p>
-      </div>
-      <button type="button" onclick="tutupModalLanjutScan()"
-        class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl text-sm shadow">
-        OK, LANJUT SCAN
+<body>
+  <div class="app">
+    <div class="header">
+      <h1>Stock Opname Denso</h1>
+      <button type="button" class="btn btn-sm" id="btnTestSound" onclick="tesSuaraKeras()">
+        🔊 Tes Suara
       </button>
     </div>
-  </div>
 
-  <!-- MODAL INPUT MANUAL / UBAH NAMA LOKAL -->
-  <div id="modalManualMaster" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start sm:items-center justify-center p-3 pt-8 overflow-y-auto">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl space-y-2.5">
-      <div class="text-center space-y-0.5">
-        <div id="manualIcon" class="text-2xl">⚠️</div>
-        <h3 id="manualJudul" class="text-sm font-bold text-slate-900">Tidak Terdaftar di Master</h3>
-        <p id="manualScanInfo" class="text-[11px] font-mono bg-amber-50 text-amber-800 border border-amber-200 rounded px-2 py-1 break-all">-</p>
+    <!-- INFO PETUGAS & RAK -->
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="inputRak">Kode Rak</label>
+          <input type="text" id="inputRak" placeholder="Contoh: MM5" autocapitalize="characters" />
+        </div>
+        <div class="field">
+          <label for="inputPetugas">Petugas</label>
+          <input type="text" id="inputPetugas" placeholder="Nama petugas" />
+        </div>
       </div>
+    </div>
 
-      <p id="manualSubteks" class="text-[11px] text-slate-600 text-center leading-snug">
-        Barang belum tersimpan. Batalkan untuk mencari di database, atau ketik manual di bawah.
-      </p>
+    <!-- KONTROL KAMERA -->
+    <div class="controls-row">
+      <button type="button" class="btn btn-primary" id="btnToggleCam" onclick="toggleKamera()">Mulai Scan</button>
+      <button type="button" class="btn" id="btnTorch" onclick="toggleFlash()">💡 Senter</button>
+      <label class="btn" style="margin:0; display:flex; align-items:center; justify-content:center;">
+        📷 Foto
+        <input type="file" accept="image/*" capture="environment" style="display:none" onchange="scanDariFoto(event)" />
+      </label>
+    </div>
 
-      <div id="manualCancelCariWrap" class="space-y-2">
-        <button type="button" onclick="cancelDanCariMaster()"
-          class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl text-xs shadow">
-          🔍 Cancel &amp; Cari di Database
-        </button>
-        <p class="text-[10px] text-slate-400 text-center uppercase font-semibold pt-0.5">— atau ketik manual —</p>
-      </div>
+    <!-- AREA KAMERA RAMPING -->
+    <div class="scanner-box" id="scannerBox">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="scanner-status" id="scannerStatus">Kamera siap. Tekan Mulai Scan.</div>
+    </div>
 
-      <div class="space-y-2">
+    <!-- ZOOM SLIDER -->
+    <div class="zoom-row hidden" id="zoomRow">
+      <span>Zoom</span>
+      <input type="range" id="zoomSlider" min="1" max="3" step="0.1" value="1" oninput="aturZoom(this.value)" />
+      <span id="zoomLabel">1.0x</span>
+    </div>
+
+    <!-- KARTU HASIL SCAN (LANGSUNG TERLIHAT TANPA SCROLL) -->
+    <div class="card hidden" id="hasilCard">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
-          <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Nama Barang</label>
-          <input type="text" id="manualNamaInput" placeholder="Cth: Aki GS GTZ7S"
-            class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none">
-        </div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <div id="manualKodeWrap" class="col-span-2">
-            <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Kode / Part No (Opsional)</label>
-            <input type="text" id="manualKodeInput" placeholder="Cth: 27601-46G10-000"
-              class="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono uppercase focus:border-blue-600 focus:outline-none">
+          <p class="item-title" id="resNama">-</p>
+          <div class="item-meta">
+            Kode: <strong id="resBarcode">-</strong> &nbsp;|&nbsp;
+            Stok Sistem: <strong id="resStok">-</strong>
           </div>
-          <div id="manualQtyWrap">
-            <label class="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Qty</label>
-            <input type="number" id="manualQtyInput" min="1" inputmode="numeric"
-              class="w-full bg-slate-50 border border-slate-300 rounded px-2 py-1.5 text-xs font-bold text-center focus:border-blue-600 focus:outline-none">
+        </div>
+        <span class="badge" id="resBadge">Master</span>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="inputQty">Qty Fisik</label>
+          <div class="qty-box">
+            <button type="button" class="btn" onclick="ubahQty(-1)">−</button>
+            <input type="number" id="inputQty" inputmode="numeric" min="0" value="0" />
+            <button type="button" class="btn" onclick="ubahQty(1)">+</button>
           </div>
         </div>
       </div>
 
-      <p id="manualError" class="hidden text-[11px] text-red-600 font-semibold text-center"></p>
-
-      <div class="grid grid-cols-2 gap-1.5 pt-1">
-        <button type="button" id="btnBatalManual" onclick="batalModalManualMaster()"
-          class="bg-slate-200 hover:bg-slate-300 disabled:opacity-60 text-slate-800 font-bold py-2 rounded-xl text-xs">
-          Batal / Scan Ulang
-        </button>
-        <button type="button" id="btnSimpanManual" onclick="simpanManualMaster()"
-          class="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold py-2 rounded-xl text-xs">
-          Simpan Manual
-        </button>
+      <div class="row">
+        <button type="button" class="btn btn-success" style="flex:2;" id="btnSimpan" onclick="simpanData()">SIMPAN</button>
+        <button type="button" class="btn btn-danger" style="flex:1;" onclick="batalScan()">Batal</button>
       </div>
+    </div>
+
+    <!-- PENCARIAN MANUAL -->
+    <div class="card">
+      <label for="inputCari">Cari Manual (Barcode / Nama Barang)</label>
+      <div class="row" style="margin-bottom:0;">
+        <input type="text" id="inputCari" placeholder="Ketik kode atau nama..." oninput="cariManual(this.value)" />
+        <button type="button" class="btn btn-sm" onclick="pilihBarcodeManual()">Pakai</button>
+      </div>
+      <div class="search-list hidden" id="searchList"></div>
     </div>
   </div>
 
-  <script>
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxubntn2tJ1VZQZ-ob7cy8KVZTFV6TRqvXE2zlxtcLFH43xSAZLyeiui5DAeZCSUPjh/exec';
-    const mode = 'MANUAL_QTY';
-    const KEY_MASTER_LOKAL = 'dp_master_lokal';
-    const KEY_MODE_BARCODE = 'dp_mode_barcode';
-    const KEY_CAMERA_ID = 'dp_camera_id';
-    const FETCH_TIMEOUT_MS = 35000;
-    const MAX_AUTO_RETRIES = 3;
+  <div class="toast hidden" id="toast"></div>
 
-    // Daftar 12 format 1D resmi ZXing-C++ (mencakup GS1-128, ITF-14, DataBar/RSS, dll.)
-    const FORMAT_1D_ZXING = [
-      'Code128', 'Code39', 'Code93',
-      'EAN-13', 'EAN-8', 'UPC-A', 'UPC-E',
-      'ITF', 'Codabar',
-      'DataBar', 'DataBarExpanded', 'DataBarLimited'
-    ];
+  <script type="module">
+    import { readBarcodes } from "https://cdn.jsdelivr.net/npm/zxing-wasm@2.1.1/dist/es/reader/index.js";
 
-    let totalPcs = 0;
-    let mediaStream = null;
-    let activeTrack = null;
+    // GANTI DENGAN URL DEPLOYMENT /exec APPS SCRIPT ANDA
+    const GAS_URL = "TEMPEL_URL_WEB_APP_APPS_SCRIPT_DI_SINI";
+
+    let masterData = [];
+    let stream = null;
+    let videoTrack = null;
+    let scanning = false;
     let torchOn = false;
-    let isCameraRunning = false;
-    let isDecodingFrame = false;
-    let scanLoopTimer = null;
-    let scanSessionId = 0;
-    let frameCounter = 0;
-    let wasmPreloadStarted = false;
-    let wasmReady = false;
-    let useSafeOptionsOnly = false;
-    let modeBarcode = localStorage.getItem(KEY_MODE_BARCODE) === 'ALL' ? 'ALL' : '1D';
-    let selectedCameraId = localStorage.getItem(KEY_CAMERA_ID) || '';
+    let lastCode = "";
+    let lastScanTime = 0;
+    let activeItem = null;
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-    // Reuse canvas agar hemat memori di HP Android
-    const scanCanvas = document.createElement('canvas');
-    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
-
-    let menungguOk = false;
-    let cooldownScanSampai = 0;
+    // ===== AUDIO BEEP SUPER KERAS (WAV Square Wave 2500Hz + iOS playback) =====
+    let beepAudio = null;
     let audioCtx = null;
-    let timerCari = null;
-    let rekapItem = {};
-    let pendingNotFound = null;
-    let modeEditLokal = false;
-    let masterLokal = muatMasterLokal();
+    let audioUnlocked = false;
+    let sedangUnlock = false;
 
-    // Idempotency key di sisi HP agar retry manual/otomatis tidak pernah dobel simpan
-    let pendingScanReq = null;
-    let pendingManualReq = null;
+    function buatWavBeepKerasUrl() {
+      const sampleRate = 44100;
+      const freq = 2500;
+      const beep1 = Math.floor(sampleRate * 0.095);
+      const gap = Math.floor(sampleRate * 0.045);
+      const beep2 = Math.floor(sampleRate * 0.110);
+      const totalSamples = beep1 + gap + beep2;
 
-    const elBadgeEngine = document.getElementById('badgeEngine');
-    const elPencatat = document.getElementById('pencatat');
-    const elPenghitung = document.getElementById('penghitung');
-    const elRak = document.getElementById('kodeRak');
-    const elBtnMode1D = document.getElementById('btnMode1D');
-    const elBtnModeAll = document.getElementById('btnModeAll');
-    const elLabelModeKamera = document.getElementById('labelModeKamera');
-    const elLabelJedaKamera = document.getElementById('labelJedaKamera');
-    const elPilihKamera = document.getElementById('pilihKamera');
-    const elVideoScan = document.getElementById('videoScan');
-    const elPlaceholderKamera = document.getElementById('placeholderKamera');
-    const elOverlay1D = document.getElementById('scanOverlay1D');
-    const elOverlayAll = document.getElementById('scanOverlayAll');
-    const elPanelKontrol = document.getElementById('panelKontrolKamera');
-    const elWrapZoom = document.getElementById('wrapZoom');
-    const elZoomSlider = document.getElementById('zoomSlider');
-    const elZoomLabel = document.getElementById('zoomLabel');
-    const elBtnTorch = document.getElementById('btnTorch');
-    const elBtnFokus = document.getElementById('btnFokus');
-    const elInputFoto = document.getElementById('inputFotoBarcode');
-
-    const elBoxCariMaster = document.getElementById('boxCariMaster');
-    const elCari = document.getElementById('cariInput');
-    const elHasilCari = document.getElementById('hasilCari');
-    const elInfoBarang = document.getElementById('infoBarangScan');
-    const elTeksInfoBarang = document.getElementById('teksInfoBarang');
-    const elBtnUbahNamaLokal = document.getElementById('btnUbahNamaLokal');
-    const elBarcode = document.getElementById('barcodeInput');
-    const elBtnBatalScan = document.getElementById('btnBatalScan');
-    const elQty = document.getElementById('qtyInput');
-    const elBtnKirim = document.getElementById('btnKirim');
-    const elStatus = document.getElementById('statusBox');
-    const elRiwayat = document.getElementById('riwayat');
-    const elCounter = document.getElementById('counter');
-
-    const elModal = document.getElementById('modalKonfirmasi');
-    const elModalIcon = document.getElementById('modalIcon');
-    const elModalJudul = document.getElementById('modalJudul');
-    const elModalNama = document.getElementById('modalNama');
-    const elModalBarcode = document.getElementById('modalBarcode');
-    const elModalTotal = document.getElementById('modalTotal');
-
-    const elModalManual = document.getElementById('modalManualMaster');
-    const elManualIcon = document.getElementById('manualIcon');
-    const elManualJudul = document.getElementById('manualJudul');
-    const elManualScanInfo = document.getElementById('manualScanInfo');
-    const elManualSubteks = document.getElementById('manualSubteks');
-    const elManualCancelCariWrap = document.getElementById('manualCancelCariWrap');
-    const elManualKodeWrap = document.getElementById('manualKodeWrap');
-    const elManualQtyWrap = document.getElementById('manualQtyWrap');
-    const elManualNama = document.getElementById('manualNamaInput');
-    const elManualKode = document.getElementById('manualKodeInput');
-    const elManualQty = document.getElementById('manualQtyInput');
-    const elManualError = document.getElementById('manualError');
-    const elBtnBatalManual = document.getElementById('btnBatalManual');
-    const elBtnSimpanManual = document.getElementById('btnSimpanManual');
-
-    function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function normKode(kode) {
-      return String(kode || '').trim().toUpperCase();
-    }
-
-    function buatRequestId() {
-      return 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-    }
-
-    function ambilAtauBuatRequestId(stateObj, sig) {
-      if (stateObj && stateObj.sig === sig && stateObj.id) {
-        return stateObj;
-      }
-      return { sig, id: buatRequestId() };
-    }
-
-    function jedaMs(ms) {
-      return new Promise(resolve => setTimeout(resolve, ms));
-    }
-
-    function isRetryableServerError(data) {
-      if (!data) return false;
-      return (
-        data.status === 'BUSY' ||
-        data.retryable === true ||
-        /lock timeout|kunci|terlalu lama|sibuk/i.test(String(data.message || ''))
-      );
-    }
-
-    async function kirimPostDenganRetry(payload, maxRetries, onRetry) {
-      let lastData = null;
-
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-        try {
-          const res = await fetch(API_URL, {
-            method: 'POST',
-            redirect: 'follow',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload),
-            signal: controller.signal
-          });
-          clearTimeout(timer);
-
-          const data = await res.json();
-          lastData = data;
-
-          if (isRetryableServerError(data) && attempt < maxRetries) {
-            const tunggu = 1000 * (attempt + 1) + Math.floor(Math.random() * 800);
-            if (onRetry) {
-              onRetry(`Antrian padat, mencoba ulang otomatis (${attempt + 1}/${maxRetries})...`);
-            }
-            await jedaMs(tunggu);
-            continue;
-          }
-
-          return data;
-        } catch (err) {
-          clearTimeout(timer);
-          if (attempt < maxRetries) {
-            const tunggu = 1000 * (attempt + 1) + Math.floor(Math.random() * 800);
-            if (onRetry) {
-              onRetry(`Koneksi lambat, mencoba ulang otomatis (${attempt + 1}/${maxRetries})...`);
-            }
-            await jedaMs(tunggu);
-            continue;
-          }
-          throw err;
-        }
-      }
-
-      return lastData || { status: 'BUSY', retryable: true, message: 'Server sedang sibuk. Silakan coba lagi.' };
-    }
-
-    // --- CACHE MASTER LOKAL ---
-    function muatMasterLokal() {
-      try {
-        const raw = localStorage.getItem(KEY_MASTER_LOKAL);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
-      } catch (e) {
-        return {};
-      }
-    }
-
-    function simpanCacheMasterLokal() {
-      try {
-        localStorage.setItem(KEY_MASTER_LOKAL, JSON.stringify(masterLokal));
-      } catch (e) {}
-    }
-
-    function cariMasterLokal(barcode) {
-      const k = normKode(barcode);
-      return k && masterLokal[k] ? masterLokal[k] : null;
-    }
-
-    function simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, namaTampil) {
-      const k = normKode(barcodeAsli);
-      if (!k) return;
-      masterLokal[k] = {
-        barcodeAsli: String(barcodeAsli || '').trim(),
-        namaManual: String(namaManual || '').trim(),
-        kodeManual: String(kodeManual || '').trim().toUpperCase(),
-        namaTampil: String(namaTampil || namaManual || kodeManual || barcodeAsli).trim()
+      const buffer = new ArrayBuffer(44 + totalSamples * 2);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
       };
-      simpanCacheMasterLokal();
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + totalSamples * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, totalSamples * 2, true);
+
+      for (let i = 0; i < totalSamples; i++) {
+        const bunyi = i < beep1 || i >= (beep1 + gap);
+        const phase = (2 * Math.PI * freq * i) / sampleRate;
+        const sample = bunyi ? (Math.sin(phase) >= 0 ? 32760 : -32760) : 0;
+        view.setInt16(44 + i * 2, sample, true);
+      }
+      return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
     }
 
-    function hapusItemMasterLokal(barcode) {
-      const k = normKode(barcode);
-      if (k && masterLokal[k]) {
-        delete masterLokal[k];
-        simpanCacheMasterLokal();
+    function siapkanAudio() {
+      try {
+        if ("audioSession" in navigator) navigator.audioSession.type = "playback";
+      } catch (_) {}
+
+      if (!beepAudio) {
+        beepAudio = new Audio(buatWavBeepKerasUrl());
+        beepAudio.preload = "auto";
+        beepAudio.volume = 1.0;
+        beepAudio.playsInline = true;
+      }
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
       }
     }
 
-    function tampilkanInfoBarang(teks, tipe, bisaUbahNama) {
-      elTeksInfoBarang.textContent = teks;
-      elInfoBarang.className = 'flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] border ' + (
-        tipe === 'lokal'
-          ? 'bg-amber-50 border-amber-200 text-amber-900'
-          : 'bg-blue-50 border-blue-200 text-blue-900'
-      );
-      elBtnUbahNamaLokal.classList.toggle('hidden', !bisaUbahNama);
+    function unlockAudio() {
+      siapkanAudio();
+      if (audioUnlocked || sedangUnlock) return;
+      sedangUnlock = true;
+      beepAudio.muted = true;
+      beepAudio.play()
+        .then(() => {
+          beepAudio.pause();
+          beepAudio.currentTime = 0;
+          beepAudio.muted = false;
+          audioUnlocked = true;
+        })
+        .catch(() => { beepAudio.muted = false; })
+        .finally(() => { sedangUnlock = false; });
     }
+    document.addEventListener("pointerdown", unlockAudio, { once: true });
 
-    function sembunyikanInfoBarang() {
-      elInfoBarang.classList.add('hidden');
-      elInfoBarang.classList.remove('flex');
-      elTeksInfoBarang.textContent = '-';
-      elBtnUbahNamaLokal.classList.add('hidden');
-    }
-
-    function setBarcodeAktif(kode, labelDipilih) {
-      pendingScanReq = null;
-      elBarcode.value = kode;
-      elBtnBatalScan.classList.remove('hidden');
-
-      const lokal = cariMasterLokal(kode);
-      if (lokal) {
-        tampilkanInfoBarang('💾 Tersimpan sebelumnya: ' + lokal.namaTampil, 'lokal', true);
-      } else if (labelDipilih) {
-        tampilkanInfoBarang('📦 ' + labelDipilih, 'master', false);
-      } else {
-        sembunyikanInfoBarang();
-      }
-    }
-
-    function kosongkanBarcodeAktif() {
-      pendingScanReq = null;
-      elBarcode.value = '';
-      elQty.value = '';
-      elBtnBatalScan.classList.add('hidden');
-      sembunyikanInfoBarang();
-    }
-
-    // --- INISIALISASI MESIN ZXING-WASM (ZXing-C++) ---
-    function ambilApiZXing() {
-      if (window.ZXingWASM && typeof window.ZXingWASM.readBarcodes === 'function') {
-        return window.ZXingWASM;
-      }
-      return null;
-    }
-
-    async function pastikanWasmSiap() {
-      const api = ambilApiZXing();
-      if (!api) {
-        throw new Error('Library zxing-wasm belum termuat. Cek koneksi internet lalu muat ulang halaman.');
-      }
-      if (!wasmPreloadStarted && typeof api.prepareZXingModule === 'function') {
-        wasmPreloadStarted = true;
-        try {
-          await api.prepareZXingModule({ fireImmediately: true });
-          wasmReady = true;
-          elBadgeEngine.textContent = 'ZXing-C++ Ready';
-          elBadgeEngine.className = 'text-[9px] bg-emerald-600/90 text-white px-1.5 py-0.5 rounded font-semibold';
-        } catch (e) {
-          // Abaikan, readBarcodes tetap bisa inisialisasi otomatis
-          wasmPreloadStarted = false;
-        }
-      } else {
-        wasmReady = true;
-      }
-      return api;
-    }
-
-    // Preload senyap di background agar scan pertama langsung cepat
-    setTimeout(() => {
-      pastikanWasmSiap().catch(() => {});
-    }, 300);
-
-    function buatOpsiZXing(binarizerMode, paksaSemuaFormat) {
-      const baseFormats = (!paksaSemuaFormat && modeBarcode === '1D') ? FORMAT_1D_ZXING : [];
-      if (useSafeOptionsOnly) {
-        const opts = {
-          tryHarder: true,
-          tryRotate: true,
-          tryInvert: true,
-          binarizer: binarizerMode || 'LocalAverage'
+    function playWebAudioFallback() {
+      try {
+        if (!audioCtx) return;
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const nada = (mulai, durasi) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "square";
+          osc.frequency.setValueAtTime(2500, mulai);
+          gain.gain.setValueAtTime(1.0, mulai);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(mulai);
+          osc.stop(mulai + durasi);
         };
-        if (baseFormats.length > 0) opts.formats = baseFormats;
-        return opts;
-      }
-      const opts = {
-        tryHarder: true,
-        tryRotate: true,
-        tryInvert: true,
-        tryDownscale: true,
-        binarizer: binarizerMode || 'LocalAverage',
-        maxNumberOfSymbols: 1,
-        minLineCount: 2,
-        textMode: 'Plain'
-      };
-      if (baseFormats.length > 0) opts.formats = baseFormats;
-      return opts;
+        nada(now, 0.095);
+        nada(now + 0.14, 0.110);
+      } catch (_) {}
     }
 
-    async function decodeImageDataDenganZXing(api, imageData, binarizerMode, paksaSemuaFormat) {
-      let results;
+    window.playBeep = function () {
+      siapkanAudio();
+      beepAudio.muted = false;
+      beepAudio.currentTime = 0;
+      beepAudio.volume = 1.0;
+      beepAudio.play().catch(() => playWebAudioFallback());
+      if (typeof navigator.vibrate === "function") {
+        try { navigator.vibrate([120, 40, 120]); } catch (_) {}
+      }
+    };
+
+    window.tesSuaraKeras = function () {
+      audioUnlocked = true;
+      window.playBeep();
+      tampilToast("Tes suara dijalankan!");
+    };
+
+    // ===== UI HELPERS =====
+    function tampilToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add("hidden"), 2500);
+    }
+
+    function setStatus(msg) {
+      document.getElementById("scannerStatus").textContent = msg;
+    }
+
+    // ===== LOAD MASTER DATA =====
+    async function muatMaster() {
+      if (!GAS_URL.startsWith("http")) return;
       try {
-        results = await api.readBarcodes(imageData, buatOpsiZXing(binarizerMode, paksaSemuaFormat));
+        setStatus("Memuat data Master...");
+        const res = await fetch(`${GAS_URL}?action=getMaster`);
+        const json = await res.json();
+        masterData = Array.isArray(json) ? json : (json.data || []);
+        setStatus(`Master siap (${masterData.length} item).`);
       } catch (err) {
-        // Fallback aman jika patch zxing-wasm menolak salah satu parameter opsional
-        useSafeOptionsOnly = true;
-        try {
-          results = await api.readBarcodes(imageData, buatOpsiZXing(binarizerMode, paksaSemuaFormat));
-        } catch (err2) {
-          // Fallback terakhir: tanpa filter formats
-          results = await api.readBarcodes(imageData, {
-            tryHarder: true,
-            tryRotate: true,
-            tryInvert: true,
-            binarizer: binarizerMode || 'LocalAverage'
-          });
-        }
-      }
-
-      if (!Array.isArray(results)) return null;
-      for (const r of results) {
-        if (r && r.isValid !== false && r.text && String(r.text).trim().length > 0) {
-          return {
-            text: String(r.text).replace(/[\r\n\t]+/g, ' ').trim(),
-            format: r.format || ''
-          };
-        }
-      }
-      return null;
-    }
-
-    function renderTombolModeBarcode() {
-      const is1D = modeBarcode === '1D';
-      elBtnMode1D.className = 'px-2 py-1 ' + (is1D ? 'bg-blue-900 text-white' : 'bg-slate-50 text-slate-600');
-      elBtnModeAll.className = 'px-2 py-1 ' + (!is1D ? 'bg-blue-900 text-white' : 'bg-slate-50 text-slate-600');
-      elLabelModeKamera.textContent = is1D
-        ? 'ZXing-C++ • 1D Panjang'
-        : 'ZXing-C++ • Semua (1D + 2D)';
-      if (isCameraRunning) {
-        elOverlay1D.classList.toggle('hidden', !is1D);
-        elOverlayAll.classList.toggle('hidden', is1D);
-      } else {
-        elOverlay1D.classList.add('hidden');
-        elOverlayAll.classList.add('hidden');
+        setStatus("Gagal muat Master. Cek URL GAS.");
       }
     }
-    renderTombolModeBarcode();
+    muatMaster();
 
-    function ubahModeBarcode(modeBaru) {
-      if (modeBaru === modeBarcode) return;
-      modeBarcode = modeBaru;
-      localStorage.setItem(KEY_MODE_BARCODE, modeBarcode);
-      renderTombolModeBarcode();
-      tampilStatus(
-        modeBarcode === '1D'
-          ? 'Mode 1D Panjang aktif (12 format barcode garis termasuk GS1-128, ITF, DataBar).'
-          : 'Mode Semua aktif (seluruh format 1D + QR, MicroQR, DataMatrix, PDF417, Aztec, MaxiCode).',
-        'info'
-      );
-    }
-
-    function bunyiCetit() {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(2200, audioCtx.currentTime);
-        gain.gain.setValueAtTime(1.0, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.12);
-      } catch (e) {}
-    }
-
-    function cekNamaKembar(yangDiubah) {
-      if (elPencatat.value && elPenghitung.value && elPencatat.value.toLowerCase() === elPenghitung.value.toLowerCase()) {
-        tampilStatus('Pencatat dan Penghitung tidak boleh orang yang sama!', 'error');
-        yangDiubah.value = '';
-        if (yangDiubah === elPencatat) localStorage.removeItem('dp_pencatat');
-        else localStorage.removeItem('dp_penghitung');
-        return false;
-      }
-      return true;
-    }
-
-    function tukarPencatatPenghitung() {
-      const valPencatat = elPencatat.value;
-      const valPenghitung = elPenghitung.value;
-
-      if (!valPencatat && !valPenghitung) {
-        tampilStatus('Pilih nama Pencatat / Penghitung terlebih dahulu.', 'warning');
+    // ===== KAMERA & SCAN =====
+    window.toggleKamera = async function () {
+      unlockAudio();
+      if (scanning) {
+        hentikanKamera();
         return;
       }
-
-      pendingScanReq = null;
-      elPencatat.value = valPenghitung;
-      elPenghitung.value = valPencatat;
-
-      if (elPencatat.value) localStorage.setItem('dp_pencatat', elPencatat.value);
-      else localStorage.removeItem('dp_pencatat');
-
-      if (elPenghitung.value) localStorage.setItem('dp_penghitung', elPenghitung.value);
-      else localStorage.removeItem('dp_penghitung');
-
-      tampilStatus(
-        `Ditukar! Pencatat: ${elPencatat.value || '-'} | Penghitung: ${elPenghitung.value || '-'}`,
-        'info'
-      );
-    }
-
-    elRak.value = localStorage.getItem('dp_rak') || '';
-    elPencatat.addEventListener('change', () => {
-      pendingScanReq = null;
-      if (cekNamaKembar(elPencatat)) {
-        if (elPencatat.value) localStorage.setItem('dp_pencatat', elPencatat.value);
-        else localStorage.removeItem('dp_pencatat');
-      }
-    });
-    elPenghitung.addEventListener('change', () => {
-      pendingScanReq = null;
-      if (cekNamaKembar(elPenghitung)) {
-        if (elPenghitung.value) localStorage.setItem('dp_penghitung', elPenghitung.value);
-        else localStorage.removeItem('dp_penghitung');
-      }
-    });
-    elRak.addEventListener('input', () => {
-      pendingScanReq = null;
-      localStorage.setItem('dp_rak', elRak.value.toUpperCase());
-    });
-    elQty.addEventListener('input', () => {
-      pendingScanReq = null;
-    });
-    elManualNama.addEventListener('input', () => { pendingManualReq = null; });
-    elManualKode.addEventListener('input', () => { pendingManualReq = null; });
-    elManualQty.addEventListener('input', () => { pendingManualReq = null; });
-
-    async function muatKaryawan() {
       try {
-        const res = await fetch(API_URL + '?action=karyawan', {
-          method: 'GET',
-          redirect: 'follow',
-          cache: 'no-store'
-        });
-        const data = await res.json();
-        const list = data.karyawan || [];
-
-        const isiDropdown = (el, label) => {
-          el.innerHTML = `<option value="">-- Pilih ${label} --</option>`;
-          list.forEach(nama => {
-            const opt = document.createElement('option');
-            opt.value = nama;
-            opt.textContent = nama;
-            el.appendChild(opt);
-          });
-        };
-
-        isiDropdown(elPencatat, 'Pencatat');
-        isiDropdown(elPenghitung, 'Penghitung');
-
-        const savedPencatat = localStorage.getItem('dp_pencatat');
-        const savedPenghitung = localStorage.getItem('dp_penghitung');
-        if (savedPencatat) elPencatat.value = savedPencatat;
-        if (savedPenghitung && savedPenghitung !== savedPencatat) {
-          elPenghitung.value = savedPenghitung;
-        }
-      } catch (err) {
-        elPencatat.innerHTML = '<option value="">Gagal memuat</option>';
-        elPenghitung.innerHTML = '<option value="">Gagal memuat</option>';
-        tampilStatus('Gagal memuat daftar karyawan: ' + err.message, 'error');
-      }
-    }
-    muatKaryawan();
-
-    function cariDiMasterLokalList(q) {
-      const qLow = q.toLowerCase();
-      return Object.values(masterLokal)
-        .filter(item =>
-          (item.namaTampil || '').toLowerCase().includes(qLow) ||
-          (item.namaManual || '').toLowerCase().includes(qLow) ||
-          (item.kodeManual || '').toLowerCase().includes(qLow) ||
-          (item.barcodeAsli || '').toLowerCase().includes(qLow)
-        )
-        .map(item => ({
-          barcode: item.barcodeAsli,
-          nama: item.namaTampil,
-          kodeManual: item.kodeManual,
-          lokal: true
-        }));
-    }
-
-    function renderHasilCari(list) {
-      if (list.length === 0) {
-        elHasilCari.innerHTML = '<p class="text-[11px] text-slate-500 p-2 text-center">Barang tidak ditemukan.</p>';
-        return;
-      }
-
-      elHasilCari.innerHTML = '';
-      list.forEach(item => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'w-full text-left p-2 hover:bg-blue-50 active:bg-blue-100';
-        const badgeLokal = item.lokal
-          ? '<span class="ml-1 inline-block text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Manual</span>'
-          : '';
-        btn.innerHTML = `
-          <p class="text-[11px] font-bold text-slate-800">${escapeHtml(item.nama)}${badgeLokal}</p>
-          <p class="text-[10px] font-mono text-slate-500">Kode: ${escapeHtml(item.barcode)}</p>
-        `;
-        btn.onclick = () => pilihBarangDariPencarian(item);
-        elHasilCari.appendChild(btn);
-      });
-    }
-
-    elCari.addEventListener('input', () => {
-      clearTimeout(timerCari);
-      const q = elCari.value.trim();
-      if (q.length < 2) {
-        elHasilCari.classList.add('hidden');
-        elHasilCari.innerHTML = '';
-        return;
-      }
-      elHasilCari.classList.remove('hidden');
-      elHasilCari.innerHTML = '<p class="text-[11px] text-slate-400 p-2 text-center">Mencari...</p>';
-
-      timerCari = setTimeout(async () => {
-        const hasilLokal = cariDiMasterLokalList(q);
-        try {
-          const res = await fetch(API_URL + '?action=cari&q=' + encodeURIComponent(q), {
-            method: 'GET',
-            redirect: 'follow',
-            cache: 'no-store'
-          });
-          const data = await res.json();
-          const dariServer = data.hasil || [];
-
-          const sudahAda = new Set(dariServer.map(item => normKode(item.barcode)));
-          const gabungan = [
-            ...hasilLokal.filter(item => !sudahAda.has(normKode(item.barcode))),
-            ...dariServer
-          ];
-          renderHasilCari(gabungan);
-        } catch (err) {
-          if (hasilLokal.length > 0) {
-            renderHasilCari(hasilLokal);
-          } else {
-            elHasilCari.innerHTML = '<p class="text-[11px] text-red-500 p-2 text-center">Gagal: ' + escapeHtml(err.message) + '</p>';
-          }
-        }
-      }, 400);
-    });
-
-    function pilihBarangDariPencarian(item) {
-      menungguOk = true;
-      elQty.value = '';
-      elCari.value = '';
-      elHasilCari.classList.add('hidden');
-      elHasilCari.innerHTML = '';
-
-      setBarcodeAktif(item.barcode, item.nama);
-      elQty.focus();
-      tampilStatus('Dipilih: ' + item.nama + ' — isi Qty lalu simpan, atau klik Cancel.', 'info');
-    }
-
-    function batalScanSaatIni() {
-      if (elBtnKirim.disabled) return;
-      const kodeLama = elBarcode.value.trim();
-      kosongkanBarcodeAktif();
-      elQty.blur();
-      elCari.blur();
-      menungguOk = false;
-      cooldownScanSampai = Date.now() + 900;
-      tampilStatus(
-        kodeLama
-          ? `Scan "${kodeLama}" dibatalkan. Silakan arahkan kamera ke barcode lain.`
-          : 'Scan dibatalkan. Siap scan barcode lain.',
-        'info'
-      );
-    }
-
-    function sembunyikanKontrolKamera() {
-      elPanelKontrol.classList.add('hidden');
-      elWrapZoom.classList.add('hidden');
-      elBtnTorch.classList.add('hidden');
-      elBtnFokus.classList.add('hidden');
-      torchOn = false;
-      elBtnTorch.textContent = '🔦 Lampu: Mati';
-      elBtnTorch.className = 'hidden flex-1 bg-white hover:bg-amber-50 border border-slate-300 text-slate-700 font-bold py-1 rounded text-[11px]';
-    }
-
-    async function muatDaftarKamera() {
-      try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const cams = devices.filter(d => d.kind === 'videoinput');
-        if (cams.length <= 1) {
-          elPilihKamera.classList.add('hidden');
-          return;
-        }
-
-        const rear = cams.filter(c => /back|rear|belakang|environment|wide|macro|tele|ultra/i.test(c.label || ''));
-        const list = rear.length > 0 ? rear : cams;
-        if (list.length <= 1) {
-          elPilihKamera.classList.add('hidden');
-          return;
-        }
-
-        elPilihKamera.innerHTML = '<option value="">Otomatis (Belakang)</option>';
-        list.forEach((c, idx) => {
-          const opt = document.createElement('option');
-          opt.value = c.deviceId;
-          opt.textContent = (c.label || `Kamera ${idx + 1}`).replace(/camera\d?,?\s*/i, '').slice(0, 28);
-          elPilihKamera.appendChild(opt);
-        });
-
-        if (selectedCameraId && list.some(c => c.deviceId === selectedCameraId)) {
-          elPilihKamera.value = selectedCameraId;
-        } else {
-          elPilihKamera.value = '';
-        }
-        elPilihKamera.classList.remove('hidden');
-      } catch (e) {}
-    }
-
-    async function gantiKamera() {
-      selectedCameraId = elPilihKamera.value;
-      if (selectedCameraId) localStorage.setItem(KEY_CAMERA_ID, selectedCameraId);
-      else localStorage.removeItem(KEY_CAMERA_ID);
-
-      if (isCameraRunning) {
-        await stopKamera();
-        await mulaiKamera();
-      }
-    }
-
-    function siapkanKontrolKamera() {
-      if (!activeTrack) return;
-      const caps = (typeof activeTrack.getCapabilities === 'function')
-        ? (activeTrack.getCapabilities() || {})
-        : {};
-      let adaKontrol = false;
-
-      if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
-        const minZ = typeof caps.zoom.min === 'number' ? caps.zoom.min : 1;
-        const maxZ = Math.min(caps.zoom.max, 4);
-        const stepZ = typeof caps.zoom.step === 'number' && caps.zoom.step > 0 ? caps.zoom.step : 0.1;
-        elZoomSlider.min = minZ;
-        elZoomSlider.max = maxZ;
-        elZoomSlider.step = stepZ;
-        elZoomSlider.value = minZ;
-        elZoomLabel.textContent = Number(minZ).toFixed(1) + 'x';
-        elWrapZoom.classList.remove('hidden');
-        adaKontrol = true;
-      } else {
-        elWrapZoom.classList.add('hidden');
-      }
-
-      if (caps.torch) {
-        torchOn = false;
-        elBtnTorch.textContent = '🔦 Lampu: Mati';
-        elBtnTorch.className = 'flex-1 bg-white hover:bg-amber-50 border border-slate-300 text-slate-700 font-bold py-1 rounded text-[11px]';
-        adaKontrol = true;
-      } else {
-        elBtnTorch.classList.add('hidden');
-      }
-
-      if (Array.isArray(caps.focusMode) && caps.focusMode.length > 0) {
-        elBtnFokus.classList.remove('hidden');
-        adaKontrol = true;
-      } else {
-        elBtnFokus.classList.add('hidden');
-      }
-
-      elPanelKontrol.classList.toggle('hidden', !adaKontrol);
-    }
-
-    async function aturZoom(val) {
-      if (!activeTrack) return;
-      const z = Math.min(Number(elZoomSlider.max), Math.max(Number(elZoomSlider.min), Number(val) || 1));
-      elZoomSlider.value = z;
-      elZoomLabel.textContent = z.toFixed(1) + 'x';
-      try {
-        await activeTrack.applyConstraints({ advanced: [{ zoom: z }] });
-      } catch (e) {}
-    }
-
-    function aturZoomPreset(target) {
-      aturZoom(target);
-    }
-
-    async function toggleTorch() {
-      if (!activeTrack) return;
-      torchOn = !torchOn;
-      try {
-        await activeTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
-        elBtnTorch.textContent = torchOn ? '💡 Lampu: NYALA' : '🔦 Lampu: Mati';
-        elBtnTorch.className = torchOn
-          ? 'flex-1 bg-amber-400 border border-amber-500 text-slate-900 font-bold py-1 rounded text-[11px]'
-          : 'flex-1 bg-white hover:bg-amber-50 border border-slate-300 text-slate-700 font-bold py-1 rounded text-[11px]';
-      } catch (e) {
-        torchOn = false;
-        tampilStatus('Lampu tidak didukung di lensa ini.', 'warning');
-      }
-    }
-
-    async function picuFokus() {
-      if (!activeTrack) return;
-      try {
-        const caps = activeTrack.getCapabilities ? (activeTrack.getCapabilities() || {}) : {};
-        if (Array.isArray(caps.focusMode) && caps.focusMode.includes('single-shot')) {
-          await activeTrack.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
-          setTimeout(async () => {
-            if (activeTrack && caps.focusMode.includes('continuous')) {
-              try {
-                await activeTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
-              } catch (e) {}
-            }
-          }, 450);
-        } else if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
-          await activeTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
-        }
-        tampilStatus('Fokus kamera diperbarui.', 'info');
-      } catch (e) {}
-    }
-
-    function sedangJedaScan() {
-      const sedangInputManual = document.activeElement === elCari
-        || document.activeElement === elQty
-        || elCari.value.trim().length > 0
-        || !elHasilCari.classList.contains('hidden');
-      return menungguOk || sedangInputManual || Date.now() < cooldownScanSampai || document.hidden;
-    }
-
-    function tanganiHasilScan(hasilObj) {
-      if (sedangJedaScan()) return;
-      menungguOk = true;
-      elLabelJedaKamera.classList.remove('hidden');
-
-      const hasilBersih = String(hasilObj.text || '').replace(/[\r\n\t]+/g, ' ').trim();
-      const fmtLabel = hasilObj.format ? ` [${hasilObj.format}]` : '';
-      bunyiCetit();
-      if (navigator.vibrate) navigator.vibrate(80);
-
-      elQty.value = '';
-      setBarcodeAktif(hasilBersih, '');
-      const lokal = cariMasterLokal(hasilBersih);
-      tampilStatus(
-        lokal
-          ? `Terbaca${fmtLabel}: ${lokal.namaTampil} (${hasilBersih}) — isi Qty lalu simpan.`
-          : `Terbaca${fmtLabel}: ${hasilBersih} — isi Qty lalu simpan, atau klik Cancel.`,
-        'success'
-      );
-      elQty.focus();
-    }
-
-    function jadwalkanLoopBerikutnya(sessionId, delayMs) {
-      if (!isCameraRunning || sessionId !== scanSessionId) return;
-      clearTimeout(scanLoopTimer);
-      scanLoopTimer = setTimeout(() => jalankanSatuSiklusScan(sessionId), delayMs);
-    }
-
-    async function jalankanSatuSiklusScan(sessionId) {
-      if (!isCameraRunning || sessionId !== scanSessionId) return;
-      if (isDecodingFrame) {
-        jadwalkanLoopBerikutnya(sessionId, 80);
-        return;
-      }
-
-      const dijeda = sedangJedaScan();
-      elLabelJedaKamera.classList.toggle('hidden', !dijeda || !isCameraRunning);
-
-      if (dijeda || elVideoScan.readyState < 2 || !elVideoScan.videoWidth || !elVideoScan.videoHeight) {
-        jadwalkanLoopBerikutnya(sessionId, 150);
-        return;
-      }
-
-      const api = ambilApiZXing();
-      if (!api) {
-        jadwalkanLoopBerikutnya(sessionId, 300);
-        return;
-      }
-
-      isDecodingFrame = true;
-      frameCounter++;
-
-      try {
-        const vw = elVideoScan.videoWidth;
-        const vh = elVideoScan.videoHeight;
-
-        let sx = 0, sy = 0, sw = vw, sh = vh, maxW = 1280;
-        let binMode = 'LocalAverage';
-
-        if (modeBarcode === '1D') {
-          const giliran = frameCounter % 4;
-          if (giliran === 0 || giliran === 1) {
-            // Strip horizontal tengah presisi penuh (tajam untuk barcode 1D panjang & rapat)
-            sw = Math.floor(vw * 0.96);
-            sh = Math.floor(vh * 0.34);
-            sx = Math.floor((vw - sw) / 2);
-            sy = Math.floor((vh - sh) / 2);
-            maxW = 1920;
-            binMode = 'LocalAverage';
-          } else if (giliran === 2) {
-            // Strip horizontal sama dengan binarizer GlobalHistogram (bagus untuk plastik silau / pudar)
-            sw = Math.floor(vw * 0.96);
-            sh = Math.floor(vh * 0.34);
-            sx = Math.floor((vw - sw) / 2);
-            sy = Math.floor((vh - sh) / 2);
-            maxW = 1920;
-            binMode = 'GlobalHistogram';
-          } else {
-            // Area sedikit lebih tinggi (jaga-jaga label miring / agak meleset dari garis merah)
-            sw = Math.floor(vw * 0.96);
-            sh = Math.floor(vh * 0.62);
-            sx = Math.floor((vw - sw) / 2);
-            sy = Math.floor((vh - sh) / 2);
-            maxW = 1440;
-            binMode = 'LocalAverage';
-          }
-        } else {
-          // Mode Semua (1D + 2D)
-          sw = Math.floor(vw * 0.88);
-          sh = Math.floor(vh * 0.82);
-          sx = Math.floor((vw - sw) / 2);
-          sy = Math.floor((vh - sh) / 2);
-          maxW = 1280;
-          binMode = (frameCounter % 3 === 0) ? 'GlobalHistogram' : 'LocalAverage';
-        }
-
-        const skala = Math.min(1, maxW / sw);
-        const dw = Math.max(1, Math.round(sw * skala));
-        const dh = Math.max(1, Math.round(sh * skala));
-
-        if (scanCanvas.width !== dw || scanCanvas.height !== dh) {
-          scanCanvas.width = dw;
-          scanCanvas.height = dh;
-        }
-        scanCtx.drawImage(elVideoScan, sx, sy, sw, sh, 0, 0, dw, dh);
-        const imgData = scanCtx.getImageData(0, 0, dw, dh);
-
-        const hit = await decodeImageDataDenganZXing(api, imgData, binMode, false);
-        if (hit && sessionId === scanSessionId && isCameraRunning) {
-          tanganiHasilScan(hit);
-        }
-      } catch (e) {
-        // Jangan hentikan loop karena 1 frame error
-      } finally {
-        isDecodingFrame = false;
-        jadwalkanLoopBerikutnya(sessionId, 90);
-      }
-    }
-
-    async function mulaiKamera() {
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-      } catch (e) {}
-
-      if (isCameraRunning) {
-        tampilStatus('Kamera sudah aktif.', 'info');
-        return;
-      }
-
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        tampilStatus('Browser tidak mendukung akses kamera live. Gunakan tombol 📸 Foto Tajam.', 'error');
-        return;
-      }
-
-      try {
-        tampilStatus('Menyiapkan mesin ZXing-C++ & membuka kamera...', 'info');
-        await pastikanWasmSiap();
-
-        const daftarConstraint = [];
-        if (selectedCameraId) {
-          daftarConstraint.push({
-            audio: false,
-            video: {
-              deviceId: { exact: selectedCameraId },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 }
-            }
-          });
-          daftarConstraint.push({
-            audio: false,
-            video: { deviceId: { exact: selectedCameraId } }
-          });
-        }
-        daftarConstraint.push({
-          audio: false,
+        stream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          }
-        });
-        daftarConstraint.push({
-          audio: false,
-          video: {
-            facingMode: { ideal: 'environment' },
+            facingMode: { ideal: "environment" },
             width: { ideal: 1280 },
             height: { ideal: 720 }
-          }
+          },
+          audio: false
         });
-        daftarConstraint.push({
-          audio: false,
-          video: { facingMode: 'environment' }
-        });
+        const video = document.getElementById("video");
+        video.srcObject = stream;
+        await video.play();
+        videoTrack = stream.getVideoTracks()[0];
+        scanning = true;
+        document.getElementById("btnToggleCam").textContent = "Stop Scan";
+        setStatus("Arahkan barcode ke garis merah...");
 
-        let stream = null;
-        let lastErr = null;
-        for (const c of daftarConstraint) {
-          try {
-            stream = await navigator.mediaDevices.getUserMedia(c);
-            break;
-          } catch (err) {
-            lastErr = err;
-          }
+        const caps = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+        if (caps.zoom) {
+          const slider = document.getElementById("zoomSlider");
+          slider.min = caps.zoom.min || 1;
+          slider.max = Math.min(caps.zoom.max || 3, 4);
+          slider.step = caps.zoom.step || 0.1;
+          slider.value = caps.zoom.min || 1;
+          document.getElementById("zoomRow").classList.remove("hidden");
         }
-        if (!stream) throw lastErr || new Error('Izin kamera ditolak atau tidak tersedia.');
-
-        mediaStream = stream;
-        activeTrack = stream.getVideoTracks()[0] || null;
-        elVideoScan.srcObject = stream;
-        elVideoScan.setAttribute('playsinline', '');
-        elVideoScan.muted = true;
-        await elVideoScan.play();
-
-        if (activeTrack) {
-          try {
-            await activeTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
-          } catch (e) {}
-        }
-
-        isCameraRunning = true;
-        scanSessionId++;
-        frameCounter = 0;
-        elPlaceholderKamera.classList.add('hidden');
-        renderTombolModeBarcode();
-        siapkanKontrolKamera();
-        muatDaftarKamera();
-
-        const resText = (elVideoScan.videoWidth && elVideoScan.videoHeight)
-          ? ` (${elVideoScan.videoWidth}×${elVideoScan.videoHeight})`
-          : '';
-        tampilStatus(
-          `ZXing-C++ aktif${resText}. Sejajarkan barcode panjang di kotak hijau (±15–25 cm, pakai Zoom bila tipis).`,
-          'info'
-        );
-
-        jadwalkanLoopBerikutnya(scanSessionId, 120);
+        loopScan();
       } catch (err) {
-        await stopKamera();
-        tampilStatus('Gagal buka kamera: ' + (err.message || err), 'error');
+        setStatus("Izin kamera ditolak / gagal dibuka.");
       }
+    };
+
+    function hentikanKamera() {
+      scanning = false;
+      torchOn = false;
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      videoTrack = null;
+      document.getElementById("btnToggleCam").textContent = "Mulai Scan";
+      document.getElementById("zoomRow").classList.add("hidden");
+      setStatus("Kamera berhenti.");
     }
 
-    async function stopKamera() {
-      isCameraRunning = false;
-      scanSessionId++;
-      clearTimeout(scanLoopTimer);
-      scanLoopTimer = null;
-      sembunyikanKontrolKamera();
-      elOverlay1D.classList.add('hidden');
-      elOverlayAll.classList.add('hidden');
-      elLabelJedaKamera.classList.add('hidden');
-
-      if (mediaStream) {
-        try {
-          mediaStream.getTracks().forEach(t => t.stop());
-        } catch (e) {}
-        mediaStream = null;
+    window.toggleFlash = async function () {
+      if (!videoTrack) return;
+      try {
+        torchOn = !torchOn;
+        await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+        document.getElementById("btnTorch").textContent = torchOn ? "💡 Senter ON" : "💡 Senter";
+      } catch (_) {
+        tampilToast("Senter tidak didukung di HP ini.");
       }
-      activeTrack = null;
-      elVideoScan.srcObject = null;
-      elPlaceholderKamera.classList.remove('hidden');
-    }
+    };
 
-    document.addEventListener('visibilitychange', () => {
-      if (isCameraRunning && !document.hidden) {
-        jadwalkanLoopBerikutnya(scanSessionId, 150);
-      }
-    });
+    window.aturZoom = async function (val) {
+      document.getElementById("zoomLabel").textContent = `${Number(val).toFixed(1)}x`;
+      if (!videoTrack) return;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ zoom: Number(val) }] });
+      } catch (_) {}
+    };
 
-    // --- FALLBACK FOTO TAJAM (Multi-pass ZXing-C++ + Sharpen/Contrast + Rotasi + BarcodeDetector) ---
-    async function bukaFotoTajam() {
-      if (isCameraRunning) {
-        await stopKamera();
-      }
-      elInputFoto.value = '';
-      elInputFoto.click();
-    }
-
-    function muatGambarDariFile(file) {
-      return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          URL.revokeObjectURL(url);
-          resolve(img);
-        };
-        img.onerror = (e) => {
-          URL.revokeObjectURL(url);
-          reject(e);
-        };
-        img.src = url;
-      });
-    }
-
-    function buatCanvasFoto(img, sx, sy, sw, sh, maxDim, rotate90, highContrast) {
-      const srcW = rotate90 ? sh : sw;
-      const srcH = rotate90 ? sw : sh;
-      const skala = Math.min(1, maxDim / Math.max(srcW, srcH));
-      const dw = Math.max(1, Math.round(sw * skala));
-      const dh = Math.max(1, Math.round(sh * skala));
-
-      const canvas = document.createElement('canvas');
-      canvas.width = rotate90 ? dh : dw;
-      canvas.height = rotate90 ? dw : dh;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      if (rotate90) {
-        ctx.translate(canvas.width / 2, canvas.height / 2);
-        ctx.rotate(Math.PI / 2);
-        ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-      } else {
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
-      }
-
-      if (highContrast) {
+    async function loopScan() {
+      if (!scanning) return;
+      const video = document.getElementById("video");
+      if (video.readyState === 4) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const d = imgData.data;
-        let sum = 0;
-        const count = d.length / 4;
-        for (let i = 0; i < d.length; i += 4) {
-          sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-        }
-        const avg = sum / Math.max(1, count);
-        for (let i = 0; i < d.length; i += 4) {
-          const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-          const boosted = Math.max(0, Math.min(255, (lum - avg) * 2.8 + 128));
-          d[i] = boosted;
-          d[i + 1] = boosted;
-          d[i + 2] = boosted;
-        }
-        ctx.putImageData(imgData, 0, 0);
+        try {
+          const results = await readBarcodes(imgData, { tryHarder: true, maxNumberOfSymbols: 1 });
+          if (results && results.length > 0) {
+            const code = String(results[0].text || "").trim();
+            const now = Date.now();
+            if (code && (code !== lastCode || now - lastScanTime > 2000)) {
+              lastCode = code;
+              lastScanTime = now;
+              tanganiHasilScan(code);
+            }
+          }
+        } catch (_) {}
       }
-      return canvas;
+      setTimeout(() => requestAnimationFrame(loopScan), 180);
     }
 
-    async function cobaNativeBarcodeDetector(canvas) {
-      if (!('BarcodeDetector' in window)) return null;
-      try {
-        const supported = typeof BarcodeDetector.getSupportedFormats === 'function'
-          ? await BarcodeDetector.getSupportedFormats()
-          : ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'itf', 'qr_code'];
-        const target = modeBarcode === '1D'
-          ? ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar'].filter(f => supported.includes(f))
-          : supported;
-        if (target.length === 0) return null;
-        const detector = new BarcodeDetector({ formats: target });
-        const codes = await detector.detect(canvas);
-        if (codes && codes.length > 0 && codes[0].rawValue) {
-          return { text: String(codes[0].rawValue).replace(/[\r\n\t]+/g, ' ').trim(), format: codes[0].format || '' };
-        }
-      } catch (e) {}
-      return null;
-    }
-
-    async function prosesFotoBarcode(event) {
-      const file = event.target.files && event.target.files[0];
+    window.scanDariFoto = async function (event) {
+      unlockAudio();
+      const file = event.target.files?.[0];
       if (!file) return;
-
-      tampilStatus('Membaca foto tajam dengan ZXing-C++ (multi-tahap)...', 'info');
-
       try {
-        const api = await pastikanWasmSiap();
-        const img = await muatGambarDariFile(file);
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
-
-        const passes = [
-          // 1. Foto utuh resolusi tinggi (LocalAverage)
-          { sx: 0, sy: 0, sw: w, sh: h, max: 2000, rot: false, hc: false, bin: 'LocalAverage', all: false },
-          // 2. Strip horizontal tengah resolusi sangat tinggi (optimal untuk barcode panjang & rapat)
-          { sx: 0, sy: Math.floor(h * 0.28), sw: w, sh: Math.floor(h * 0.44), max: 2400, rot: false, hc: false, bin: 'LocalAverage', all: false },
-          // 3. Strip horizontal tengah GlobalHistogram (plastik silau / bayangan tidak merata)
-          { sx: 0, sy: Math.floor(h * 0.28), sw: w, sh: Math.floor(h * 0.44), max: 2400, rot: false, hc: false, bin: 'GlobalHistogram', all: false },
-          // 4. Strip tengah kontras tinggi grayscale (label pudar / tergores)
-          { sx: 0, sy: Math.floor(h * 0.28), sw: w, sh: Math.floor(h * 0.44), max: 2200, rot: false, hc: true, bin: 'LocalAverage', all: false },
-          // 5. Foto utuh rotasi 90° + semua format (jaga-jaga label miring / QR / DataMatrix)
-          { sx: 0, sy: 0, sw: w, sh: h, max: 1900, rot: true, hc: false, bin: 'LocalAverage', all: true },
-          // 6. Foto utuh tanpa filter format (jaga-jaga format 2D saat mode 1D aktif)
-          { sx: 0, sy: 0, sw: w, sh: h, max: 1800, rot: false, hc: true, bin: 'GlobalHistogram', all: true }
-        ];
-
-        let ketemu = null;
-        for (const p of passes) {
-          const canvas = buatCanvasFoto(img, p.sx, p.sy, p.sw, p.sh, p.max, p.rot, p.hc);
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-          const zHit = await decodeImageDataDenganZXing(api, imgData, p.bin, p.all);
-          if (zHit) {
-            ketemu = zHit;
-            break;
-          }
-          const nHit = await cobaNativeBarcodeDetector(canvas);
-          if (nHit) {
-            ketemu = nHit;
-            break;
-          }
-        }
-
-        if (ketemu) {
-          menungguOk = false;
-          cooldownScanSampai = 0;
-          elCari.blur();
-          tanganiHasilScan(ketemu);
+        const bitmap = await createImageBitmap(file);
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        ctx.drawImage(bitmap, 0, 0);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const results = await readBarcodes(imgData, { tryHarder: true, maxNumberOfSymbols: 1 });
+        if (results && results.length > 0) {
+          tanganiHasilScan(String(results[0].text || "").trim());
         } else {
-          tampilStatus('Barcode belum terbaca dari foto. Pastikan garis penuh masuk horizontal, tidak blur, dan tidak silau lampu.', 'warning');
+          tampilToast("Barcode tidak terbaca di foto.");
         }
-      } catch (err) {
-        tampilStatus('Gagal memproses foto: ' + (err.message || err), 'error');
-      } finally {
-        event.target.value = '';
+      } catch (_) {
+        tampilToast("Gagal memproses foto.");
       }
+      event.target.value = "";
+    };
+
+    function tanganiHasilScan(code) {
+      // Panggil beep paling awal agar tidak diblokir
+      window.playBeep();
+
+      const found = masterData.find(x =>
+        String(x.BARCODE_NO || x.barcode || "").trim().toUpperCase() === code.toUpperCase() ||
+        String(x.ITEM_NO || x.itemNo || "").trim().toUpperCase() === code.toUpperCase()
+      );
+
+      activeItem = found || { barcode: code, nama: "Tidak terdaftar di Master", stok: "-", unknown: true };
+
+      document.getElementById("resNama").textContent = activeItem.ITEM_NAME || activeItem.nama || "Tidak terdaftar di Master";
+      document.getElementById("resBarcode").textContent = activeItem.ITEM_NO || activeItem.BARCODE_NO || activeItem.barcode || code;
+      document.getElementById("resStok").textContent = activeItem.STOCK ?? activeItem.stok ?? "-";
+
+      const badge = document.getElementById("resBadge");
+      if (activeItem.unknown) {
+        badge.textContent = "Manual / Baru";
+        badge.classList.add("badge-warn");
+      } else {
+        badge.textContent = "Master";
+        badge.classList.remove("badge-warn");
+      }
+
+      document.getElementById("inputQty").value = "0";
+      document.getElementById("hasilCard").classList.remove("hidden");
+      // Ciutkan kotak kamera agar barang + input Qty langsung muat tanpa scroll
+      document.getElementById("scannerBox").classList.add("hasil-aktif");
+      setStatus(`Terbaca: ${code}`);
     }
 
-    function catatKeLayar(data) {
-      totalPcs += data.qty;
-      elCounter.textContent = totalPcs + ' pcs';
+    window.ubahQty = function (delta) {
+      const el = document.getElementById("inputQty");
+      el.value = Math.max(0, (parseInt(el.value, 10) || 0) + delta);
+    };
 
-      if (rekapItem[data.barcode]) {
-        rekapItem[data.barcode].qty += data.qty;
-        rekapItem[data.barcode].waktu = data.waktu;
-        rekapItem[data.barcode].rak = data.kodeRak;
-      } else {
-        rekapItem[data.barcode] = {
-          barcode: data.barcode,
-          nama: data.namaBarang,
-          qty: data.qty,
-          rak: data.kodeRak,
-          waktu: data.waktu,
-          ditemukan: data.ditemukan
+    window.batalScan = function () {
+      activeItem = null;
+      document.getElementById("hasilCard").classList.add("hidden");
+      document.getElementById("scannerBox").classList.remove("hasil-aktif");
+      lastCode = "";
+      setStatus("Siap scan berikutnya.");
+    };
+
+    window.simpanData = async function () {
+      if (!activeItem) return;
+      const qty = parseInt(document.getElementById("inputQty").value, 10) || 0;
+      const rak = document.getElementById("inputRak").value.trim().toUpperCase();
+      const petugas = document.getElementById("inputPetugas").value.trim();
+
+      if (!rak) { tampilToast("Isi Kode Rak dulu!"); return; }
+      if (!GAS_URL.startsWith("http")) { tampilToast("GAS_URL belum diisi!"); return; }
+
+      const btn = document.getElementById("btnSimpan");
+      btn.disabled = true;
+      btn.textContent = "Menyimpan...";
+
+      try {
+        const payload = {
+          barcode: document.getElementById("resBarcode").textContent,
+          nama: document.getElementById("resNama").textContent,
+          qty,
+          rak,
+          petugas
         };
-      }
-
-      renderRekap();
-      kosongkanBarcodeAktif();
-
-      bukaModalKonfirmasi(
-        data.ditemukan ? '✅' : '⚠️',
-        data.ditemukan ? 'Berhasil Tersimpan!' : 'Tersimpan (Input Manual)',
-        data.namaBarang,
-        `${data.barcode} • ${data.kodeRak}`,
-        `+${data.qty} pcs (Total sesi: ${rekapItem[data.barcode].qty} pcs)`
-      );
-      tampilStatus('Menunggu klik OK...', 'info');
-    }
-
-    async function kirimKeSheets() {
-      const pencatat = elPencatat.value.trim();
-      const penghitung = elPenghitung.value.trim();
-      const kodeRak = elRak.value.trim().toUpperCase();
-      const barcode = elBarcode.value.trim();
-      const qty = Number(elQty.value);
-
-      if (!pencatat || !penghitung || !kodeRak || !barcode || !qty || qty <= 0) {
-        tampilStatus('Wajib isi Pencatat, Penghitung, Rak, Kode, & Qty!', 'error');
-        menungguOk = Boolean(barcode);
-        return;
-      }
-
-      if (pencatat.toLowerCase() === penghitung.toLowerCase()) {
-        tampilStatus('Pencatat dan Penghitung tidak boleh sama!', 'error');
-        menungguOk = Boolean(barcode);
-        return;
-      }
-
-      const sig = `${pencatat}|${penghitung}|${kodeRak}|${barcode}|${qty}|${mode}`;
-      pendingScanReq = ambilAtauBuatRequestId(pendingScanReq, sig);
-
-      const cacheLokal = cariMasterLokal(barcode);
-      const payload = {
-        requestId: pendingScanReq.id,
-        pencatat,
-        penghitung,
-        kodeRak,
-        barcode,
-        qty,
-        mode
-      };
-      if (cacheLokal && (cacheLokal.namaManual || cacheLokal.kodeManual)) {
-        payload.namaManualLokal = cacheLokal.namaManual || '';
-        payload.kodeManualLokal = cacheLokal.kodeManual || '';
-      }
-
-      menungguOk = true;
-      elBtnKirim.disabled = true;
-      elBtnBatalScan.disabled = true;
-      elBtnKirim.textContent = 'MENYIMPAN...';
-      tampilStatus('Mengecek & menyimpan...', 'info');
-
-      try {
-        const data = await kirimPostDenganRetry(payload, MAX_AUTO_RETRIES, (pesan) => {
-          tampilStatus(pesan, 'warning');
+        await fetch(GAS_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
         });
-
-        if (data.status === 'OK') {
-          pendingScanReq = null;
-          if (data.ditemukan) hapusItemMasterLokal(barcode);
-          catatKeLayar(data);
-        } else if (data.status === 'NOT_FOUND') {
-          pendingScanReq = null;
-          bukaModalManualMaster(data, cacheLokal || null);
-          tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
-        } else if (isRetryableServerError(data)) {
-          tampilStatus('Antrian masih padat. Tekan SIMPAN KE SHEETS lagi (aman, tidak akan dobel).', 'warning');
-          bukaModalKonfirmasi('⏳', 'Antrian Server Padat', data.message || 'Server masih sibuk memproses HP lain.', barcode, 'Klik OK lalu tekan Simpan lagi');
-        } else {
-          tampilStatus('Gagal: ' + data.message, 'error');
-          bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi');
-        }
+        tampilToast(`Tersimpan: ${payload.barcode} (${qty})`);
+        window.batalScan();
       } catch (err) {
-        tampilStatus('Koneksi bermasalah. Tekan Simpan lagi (aman dari dobel).', 'error');
-        bukaModalKonfirmasi('❌', 'Koneksi Bermasalah', err.message || 'Waktu tunggu habis.', barcode, 'Cek sinyal lalu tekan Simpan lagi');
+        tampilToast("Gagal menyimpan. Coba lagi.");
       } finally {
-        elBtnKirim.disabled = false;
-        elBtnBatalScan.disabled = false;
-        elBtnKirim.textContent = 'SIMPAN KE SHEETS';
+        btn.disabled = false;
+        btn.textContent = "SIMPAN";
       }
-    }
+    };
 
-    function bukaModalManualMaster(data, prefill) {
-      modeEditLokal = false;
-      pendingManualReq = null;
-      pendingNotFound = {
-        barcode: data.barcode,
-        qty: data.qty,
-        kodeRak: data.kodeRak,
-        mode: data.mode
-      };
-      elManualIcon.textContent = '⚠️';
-      elManualJudul.textContent = 'Tidak Terdaftar di Master';
-      elManualScanInfo.textContent = `Scan: ${data.barcode} • Rak ${data.kodeRak}`;
-      elManualSubteks.textContent = 'Barang belum tersimpan. Batalkan untuk mencari di database, atau ketik manual di bawah.';
-      elManualCancelCariWrap.classList.remove('hidden');
-      elManualKodeWrap.className = 'col-span-2';
-      elManualQtyWrap.classList.remove('hidden');
-      elManualNama.value = prefill ? (prefill.namaManual || '') : '';
-      elManualKode.value = prefill ? (prefill.kodeManual || '') : '';
-      elManualQty.value = data.qty;
-      elManualError.classList.add('hidden');
-      elManualError.textContent = '';
-      elBtnBatalManual.disabled = false;
-      elBtnBatalManual.textContent = 'Batal / Scan Ulang';
-      elBtnSimpanManual.disabled = false;
-      elBtnSimpanManual.textContent = 'Simpan Manual';
-      elModalManual.classList.remove('hidden');
-    }
-
-    function bukaEditNamaLokal() {
-      const barcode = elBarcode.value.trim();
-      const lokal = cariMasterLokal(barcode);
-      if (!barcode || !lokal) return;
-
-      modeEditLokal = true;
-      pendingManualReq = null;
-      pendingNotFound = { barcode, qty: Number(elQty.value) || 0, kodeRak: elRak.value.trim().toUpperCase(), mode };
-      elManualIcon.textContent = '✏️';
-      elManualJudul.textContent = 'Ubah Nama Tersimpan';
-      elManualScanInfo.textContent = `Barcode: ${barcode}`;
-      elManualSubteks.textContent = 'Perbarui nama atau kode barang ini untuk scan saat ini dan berikutnya.';
-      elManualCancelCariWrap.classList.add('hidden');
-      elManualKodeWrap.className = 'col-span-3';
-      elManualQtyWrap.classList.add('hidden');
-      elManualNama.value = lokal.namaManual || '';
-      elManualKode.value = lokal.kodeManual || '';
-      elManualError.classList.add('hidden');
-      elManualError.textContent = '';
-      elBtnBatalManual.disabled = false;
-      elBtnBatalManual.textContent = 'Batal';
-      elBtnSimpanManual.disabled = false;
-      elBtnSimpanManual.textContent = 'Simpan Nama';
-      elModalManual.classList.remove('hidden');
-    }
-
-    function batalModalManualMaster() {
-      if (elBtnBatalManual.disabled) return;
-      elModalManual.classList.add('hidden');
-      const sedangEdit = modeEditLokal;
-      modeEditLokal = false;
-      pendingManualReq = null;
-      pendingNotFound = null;
-
-      if (sedangEdit) {
-        tampilStatus('Perubahan nama dibatalkan.', 'info');
+    // ===== PENCARIAN MANUAL =====
+    window.cariManual = function (keyword) {
+      const q = keyword.trim().toUpperCase();
+      const list = document.getElementById("searchList");
+      if (q.length < 2) {
+        list.classList.add("hidden");
         return;
       }
+      const matches = masterData.filter(x =>
+        String(x.ITEM_NAME || x.nama || "").toUpperCase().includes(q) ||
+        String(x.BARCODE_NO || x.barcode || "").toUpperCase().includes(q) ||
+        String(x.ITEM_NO || x.itemNo || "").toUpperCase().includes(q)
+      ).slice(0, 15);
 
-      kosongkanBarcodeAktif();
-      elQty.blur();
-      elCari.blur();
-      menungguOk = false;
-      cooldownScanSampai = Date.now() + 900;
-      tampilStatus('Dibatalkan (tidak tersimpan). Siap scan ulang / cari nama.', 'info');
-    }
-
-    function cancelDanCariMaster() {
-      const kodeDibatalkan = pendingNotFound ? pendingNotFound.barcode : elBarcode.value.trim();
-      elModalManual.classList.add('hidden');
-      modeEditLokal = false;
-      pendingManualReq = null;
-      pendingNotFound = null;
-      kosongkanBarcodeAktif();
-      menungguOk = false;
-      cooldownScanSampai = Date.now() + 900;
-
-      elCari.value = '';
-      elHasilCari.classList.add('hidden');
-      elHasilCari.innerHTML = '';
-
-      elBoxCariMaster.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      elBoxCariMaster.classList.add('ring-2', 'ring-blue-500');
-      setTimeout(() => {
-        elBoxCariMaster.classList.remove('ring-2', 'ring-blue-500');
-      }, 2500);
-
-      setTimeout(() => elCari.focus(), 150);
-      tampilStatus(
-        kodeDibatalkan
-          ? `Input "${kodeDibatalkan}" dibatalkan (tidak tersimpan). Silakan cari di database.`
-          : 'Input dibatalkan (tidak tersimpan). Silakan cari di database.',
-        'info'
-      );
-    }
-
-    async function simpanManualMaster() {
-      if (!pendingNotFound) return;
-
-      const namaManual = elManualNama.value.trim();
-      const kodeManual = elManualKode.value.trim().toUpperCase();
-
-      if (!namaManual && !kodeManual) {
-        elManualError.textContent = 'Isi minimal Nama Barang atau Kode Barang.';
-        elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
-        elManualError.classList.remove('hidden');
+      if (!matches.length) {
+        list.classList.add("hidden");
         return;
       }
+      list.innerHTML = matches.map(m => {
+        const code = m.ITEM_NO || m.BARCODE_NO || m.barcode || "";
+        const nama = m.ITEM_NAME || m.nama || "";
+        return `<div class="search-item" onclick="tanganiPilihManual('${code.replace(/'/g, "")}')"><strong>${code}</strong> — ${nama}</div>`;
+      }).join("");
+      list.classList.remove("hidden");
+    };
 
-      if (modeEditLokal) {
-        const barcodeAsli = pendingNotFound.barcode;
-        simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, namaManual || kodeManual);
-        elModalManual.classList.add('hidden');
-        modeEditLokal = false;
-        pendingManualReq = null;
-        pendingNotFound = null;
-        setBarcodeAktif(barcodeAsli, '');
-        elQty.focus();
-        tampilStatus('Nama barang diperbarui. Isi Qty lalu simpan.', 'success');
-        return;
-      }
+    window.tanganiPilihManual = function (code) {
+      document.getElementById("searchList").classList.add("hidden");
+      tanganiHasilScan(code);
+    };
 
-      const pencatat = elPencatat.value.trim();
-      const penghitung = elPenghitung.value.trim();
-      const qtyBaru = Number(elManualQty.value);
-
-      if (!qtyBaru || qtyBaru <= 0) {
-        elManualError.textContent = 'Qty harus lebih dari 0.';
-        elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
-        elManualError.classList.remove('hidden');
-        return;
-      }
-
-      const barcodeAsli = pendingNotFound.barcode;
-      const sig = `${pencatat}|${penghitung}|${pendingNotFound.kodeRak}|${barcodeAsli}|${qtyBaru}|${namaManual}|${kodeManual}`;
-      pendingManualReq = ambilAtauBuatRequestId(pendingManualReq, sig);
-
-      elManualError.classList.add('hidden');
-      elBtnSimpanManual.disabled = true;
-      elBtnBatalManual.disabled = true;
-      elBtnSimpanManual.textContent = 'Menyimpan...';
-
-      try {
-        const data = await kirimPostDenganRetry({
-          requestId: pendingManualReq.id,
-          pencatat,
-          penghitung,
-          kodeRak: pendingNotFound.kodeRak,
-          barcode: barcodeAsli,
-          qty: qtyBaru,
-          mode: pendingNotFound.mode,
-          namaManual,
-          kodeManual,
-          paksaSimpan: true
-        }, MAX_AUTO_RETRIES, (pesan) => {
-          elManualError.textContent = pesan;
-          elManualError.className = 'text-[11px] text-amber-700 font-semibold text-center';
-          elManualError.classList.remove('hidden');
-        });
-
-        if (data.status === 'OK') {
-          pendingManualReq = null;
-          simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, data.namaBarang || namaManual || kodeManual);
-          elModalManual.classList.add('hidden');
-          pendingNotFound = null;
-          catatKeLayar(data);
-        } else if (isRetryableServerError(data)) {
-          elManualError.textContent = 'Antrian padat. Tekan Simpan Manual lagi (aman dari dobel).';
-          elManualError.className = 'text-[11px] text-amber-700 font-semibold text-center';
-          elManualError.classList.remove('hidden');
-        } else {
-          elManualError.textContent = 'Gagal: ' + data.message;
-          elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
-          elManualError.classList.remove('hidden');
-        }
-      } catch (err) {
-        elManualError.textContent = 'Koneksi bermasalah. Coba tekan Simpan Manual lagi (aman dari dobel).';
-        elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
-        elManualError.classList.remove('hidden');
-      } finally {
-        elBtnSimpanManual.disabled = false;
-        elBtnBatalManual.disabled = false;
-        elBtnSimpanManual.textContent = 'Simpan Manual';
-      }
-    }
-
-    function bukaModalKonfirmasi(icon, judul, nama, barcode, total) {
-      elModalIcon.textContent = icon;
-      elModalJudul.textContent = judul;
-      elModalNama.textContent = nama;
-      elModalBarcode.textContent = barcode;
-      elModalTotal.textContent = total;
-      elModal.classList.remove('hidden');
-    }
-
-    function tutupModalLanjutScan() {
-      elModal.classList.add('hidden');
-      menungguOk = Boolean(elBarcode.value.trim());
-      if (!menungguOk) {
-        cooldownScanSampai = Date.now() + 700;
-        tampilStatus('Siap! Scan barcode berikutnya.', 'info');
-      } else {
-        tampilStatus('Barcode masih terisi. Coba simpan lagi atau klik Cancel.', 'warning');
-      }
-    }
-
-    function renderRekap() {
-      const list = Object.values(rekapItem);
-      if (list.length === 0) {
-        elRiwayat.innerHTML = '<p class="text-slate-400 text-[11px] text-center py-2">Belum ada data.</p>';
-        return;
-      }
-
-      list.sort((a, b) => b.waktu.localeCompare(a.waktu));
-
-      elRiwayat.innerHTML = list.map(item => `
-        <div class="py-1.5 flex justify-between items-center gap-2">
-          <div class="min-w-0">
-            <p class="font-semibold truncate text-slate-800">${escapeHtml(item.nama)}</p>
-            <p class="text-[10px] text-slate-500 font-mono">${escapeHtml(item.barcode)} • ${escapeHtml(item.rak)} • ${escapeHtml(item.waktu)}</p>
-          </div>
-          <span class="shrink-0 font-bold px-2 py-0.5 rounded text-[11px] ${item.ditemukan ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-            ${item.qty} pcs
-          </span>
-        </div>
-      `).join('');
-    }
-
-    function resetRekapLayar() {
-      rekapItem = {};
-      totalPcs = 0;
-      elCounter.textContent = '0 pcs';
-      renderRekap();
-    }
-
-    function tampilStatus(msg, tipe) {
-      elStatus.className = 'rounded p-1.5 text-xs font-semibold text-center ' + (
-        tipe === 'success' ? 'bg-emerald-100 text-emerald-800' :
-        tipe === 'warning' ? 'bg-amber-100 text-amber-800' :
-        tipe === 'error'   ? 'bg-red-100 text-red-800' :
-                             'bg-blue-100 text-blue-800'
-      );
-      elStatus.textContent = msg;
-      elStatus.classList.remove('hidden');
-    }
+    window.pilihBarcodeManual = function () {
+      const code = document.getElementById("inputCari").value.trim();
+      if (!code) return;
+      document.getElementById("searchList").classList.add("hidden");
+      tanganiHasilScan(code);
+    };
   </script>
 </body>
 </html>
