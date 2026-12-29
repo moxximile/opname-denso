@@ -490,7 +490,11 @@
       };
       simpanCacheMasterLokal();
     }
-
+function bersihkanCacheLokalManual() {
+  localStorage.removeItem('dp_master_lokal');
+  masterLokal = {};
+  tampilStatus('Cache master manual di HP ini sudah dibersihkan.', 'info');
+}
     function hapusItemMasterLokal(barcode) {
       const k = normKode(barcode);
       if (k && masterLokal[k]) {
