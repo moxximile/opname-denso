@@ -121,7 +121,7 @@
             class="w-full h-full bg-slate-50 border-2 border-slate-300 rounded px-2 py-1.5 text-base font-bold text-center focus:border-blue-600 focus:outline-none">
         </div>
         <button type="button" id="btnKirim" onclick="kirimKeSheets()"
-          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded text-sm">
+          class="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-2 rounded text-sm">
           SIMPAN KE SHEETS
         </button>
       </div>
@@ -204,11 +204,11 @@
 
       <div class="grid grid-cols-2 gap-1.5 pt-1">
         <button type="button" id="btnBatalManual" onclick="batalModalManualMaster()"
-          class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-2 rounded-xl text-xs">
+          class="bg-slate-200 hover:bg-slate-300 disabled:opacity-60 text-slate-800 font-bold py-2 rounded-xl text-xs">
           Batal / Scan Ulang
         </button>
         <button type="button" id="btnSimpanManual" onclick="simpanManualMaster()"
-          class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 rounded-xl text-xs">
+          class="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold py-2 rounded-xl text-xs">
           Simpan Manual
         </button>
       </div>
@@ -219,6 +219,8 @@
     const API_URL = 'https://script.google.com/macros/s/AKfycbxubntn2tJ1VZQZ-ob7cy8KVZTFV6TRqvXE2zlxtcLFH43xSAZLyeiui5DAeZCSUPjh/exec';
     const mode = 'MANUAL_QTY';
     const KEY_MASTER_LOKAL = 'dp_master_lokal';
+    const FETCH_TIMEOUT_MS = 35000;
+    const MAX_AUTO_RETRIES = 3;
 
     let totalPcs = 0;
     let scanner = null;
@@ -230,6 +232,10 @@
     let pendingNotFound = null;
     let modeEditLokal = false;
     let masterLokal = muatMasterLokal();
+
+    // Idempotency key di sisi HP agar retry manual/otomatis tidak pernah dobel simpan
+    let pendingScanReq = null;
+    let pendingManualReq = null;
 
     const elPencatat = document.getElementById('pencatat');
     const elPenghitung = document.getElementById('penghitung');
@@ -281,6 +287,77 @@
 
     function normKode(kode) {
       return String(kode || '').trim().toUpperCase();
+    }
+
+    function buatRequestId() {
+      return 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+    }
+
+    function ambilAtauBuatRequestId(stateObj, sig) {
+      if (stateObj && stateObj.sig === sig && stateObj.id) {
+        return stateObj;
+      }
+      return { sig, id: buatRequestId() };
+    }
+
+    function jedaMs(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function isRetryableServerError(data) {
+      if (!data) return false;
+      return (
+        data.status === 'BUSY' ||
+        data.retryable === true ||
+        /lock timeout|kunci|terlalu lama|sibuk/i.test(String(data.message || ''))
+      );
+    }
+
+    async function kirimPostDenganRetry(payload, maxRetries, onRetry) {
+      let lastData = null;
+
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+        try {
+          const res = await fetch(API_URL, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          const data = await res.json();
+          lastData = data;
+
+          if (isRetryableServerError(data) && attempt < maxRetries) {
+            const tunggu = 1000 * (attempt + 1) + Math.floor(Math.random() * 800);
+            if (onRetry) {
+              onRetry(`Antrian padat, mencoba ulang otomatis (${attempt + 1}/${maxRetries})...`);
+            }
+            await jedaMs(tunggu);
+            continue;
+          }
+
+          return data;
+        } catch (err) {
+          clearTimeout(timer);
+          if (attempt < maxRetries) {
+            const tunggu = 1000 * (attempt + 1) + Math.floor(Math.random() * 800);
+            if (onRetry) {
+              onRetry(`Koneksi lambat, mencoba ulang otomatis (${attempt + 1}/${maxRetries})...`);
+            }
+            await jedaMs(tunggu);
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      return lastData || { status: 'BUSY', retryable: true, message: 'Server sedang sibuk. Silakan coba lagi.' };
     }
 
     function muatMasterLokal() {
@@ -343,6 +420,7 @@
     }
 
     function setBarcodeAktif(kode, labelDipilih) {
+      pendingScanReq = null;
       elBarcode.value = kode;
       elBtnBatalScan.classList.remove('hidden');
 
@@ -357,6 +435,7 @@
     }
 
     function kosongkanBarcodeAktif() {
+      pendingScanReq = null;
       elBarcode.value = '';
       elQty.value = '';
       elBtnBatalScan.classList.add('hidden');
@@ -424,6 +503,7 @@
         return;
       }
 
+      pendingScanReq = null;
       elPencatat.value = valPenghitung;
       elPenghitung.value = valPencatat;
 
@@ -441,18 +521,29 @@
 
     elRak.value = localStorage.getItem('dp_rak') || '';
     elPencatat.addEventListener('change', () => {
+      pendingScanReq = null;
       if (cekNamaKembar(elPencatat)) {
         if (elPencatat.value) localStorage.setItem('dp_pencatat', elPencatat.value);
         else localStorage.removeItem('dp_pencatat');
       }
     });
     elPenghitung.addEventListener('change', () => {
+      pendingScanReq = null;
       if (cekNamaKembar(elPenghitung)) {
         if (elPenghitung.value) localStorage.setItem('dp_penghitung', elPenghitung.value);
         else localStorage.removeItem('dp_penghitung');
       }
     });
-    elRak.addEventListener('input', () => localStorage.setItem('dp_rak', elRak.value.toUpperCase()));
+    elRak.addEventListener('input', () => {
+      pendingScanReq = null;
+      localStorage.setItem('dp_rak', elRak.value.toUpperCase());
+    });
+    elQty.addEventListener('input', () => {
+      pendingScanReq = null;
+    });
+    elManualNama.addEventListener('input', () => { pendingManualReq = null; });
+    elManualKode.addEventListener('input', () => { pendingManualReq = null; });
+    elManualQty.addEventListener('input', () => { pendingManualReq = null; });
 
     async function muatKaryawan() {
       try {
@@ -730,69 +821,66 @@
         return;
       }
 
+      const sig = `${pencatat}|${penghitung}|${kodeRak}|${barcode}|${qty}|${mode}`;
+      pendingScanReq = ambilAtauBuatRequestId(pendingScanReq, sig);
+
+      const cacheLokal = cariMasterLokal(barcode);
+      const payload = {
+        requestId: pendingScanReq.id,
+        pencatat,
+        penghitung,
+        kodeRak,
+        barcode,
+        qty,
+        mode
+      };
+      // Langsung kirim data lokal agar tidak perlu 2x POST ke server
+      if (cacheLokal && (cacheLokal.namaManual || cacheLokal.kodeManual)) {
+        payload.namaManualLokal = cacheLokal.namaManual || '';
+        payload.kodeManualLokal = cacheLokal.kodeManual || '';
+      }
+
       menungguOk = true;
       elBtnKirim.disabled = true;
       elBtnBatalScan.disabled = true;
+      elBtnKirim.textContent = 'MENYIMPAN...';
       tampilStatus('Mengecek & menyimpan...', 'info');
 
       try {
-        const res = await fetch(API_URL, {
-          method: 'POST',
-          redirect: 'follow',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ pencatat, penghitung, kodeRak, barcode, qty, mode })
+        const data = await kirimPostDenganRetry(payload, MAX_AUTO_RETRIES, (pesan) => {
+          tampilStatus(pesan, 'warning');
         });
-        const data = await res.json();
 
         if (data.status === 'OK') {
+          pendingScanReq = null;
           if (data.ditemukan) hapusItemMasterLokal(barcode);
           catatKeLayar(data);
         } else if (data.status === 'NOT_FOUND') {
-          const cacheLokal = cariMasterLokal(data.barcode || barcode) || cariMasterLokal(barcode);
-          if (cacheLokal && (cacheLokal.namaManual || cacheLokal.kodeManual)) {
-            tampilStatus(`Dikenali (${cacheLokal.namaTampil}), langsung menyimpan...`, 'info');
-            const resLokal = await fetch(API_URL, {
-              method: 'POST',
-              redirect: 'follow',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({
-                pencatat,
-                penghitung,
-                kodeRak: data.kodeRak || kodeRak,
-                barcode: data.barcode || barcode,
-                qty: Number(data.qty) || qty,
-                mode: data.mode || mode,
-                namaManual: cacheLokal.namaManual,
-                kodeManual: cacheLokal.kodeManual,
-                paksaSimpan: true
-              })
-            });
-            const dataLokal = await resLokal.json();
-            if (dataLokal.status === 'OK') {
-              catatKeLayar(dataLokal);
-            } else {
-              bukaModalManualMaster(data, cacheLokal);
-              tampilStatus('Gagal simpan otomatis: ' + dataLokal.message, 'error');
-            }
-          } else {
-            bukaModalManualMaster(data, null);
-            tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
-          }
+          pendingScanReq = null;
+          bukaModalManualMaster(data, cacheLokal || null);
+          tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
+        } else if (isRetryableServerError(data)) {
+          // Pertahankan pendingScanReq agar klik Simpan ulang aman dari dobel input
+          tampilStatus('Antrian masih padat. Tekan SIMPAN KE SHEETS lagi (aman, tidak akan dobel).', 'warning');
+          bukaModalKonfirmasi('⏳', 'Antrian Server Padat', data.message || 'Server masih sibuk memproses HP lain.', barcode, 'Klik OK lalu tekan Simpan lagi');
         } else {
           tampilStatus('Gagal: ' + data.message, 'error');
           bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi');
         }
       } catch (err) {
-        tampilStatus('Gagal kirim: ' + err.message, 'error');
-        bukaModalKonfirmasi('❌', 'Koneksi Bermasalah', err.message, barcode, 'Cek sinyal lalu coba lagi');
+        // Pertahankan pendingScanReq agar klik Simpan ulang aman dari dobel input
+        tampilStatus('Koneksi bermasalah. Tekan Simpan lagi (aman dari dobel).', 'error');
+        bukaModalKonfirmasi('❌', 'Koneksi Bermasalah', err.message || 'Waktu tunggu habis.', barcode, 'Cek sinyal lalu tekan Simpan lagi');
       } finally {
         elBtnKirim.disabled = false;
         elBtnBatalScan.disabled = false;
+        elBtnKirim.textContent = 'SIMPAN KE SHEETS';
       }
     }
 
     function bukaModalManualMaster(data, prefill) {
       modeEditLokal = false;
+      pendingManualReq = null;
       pendingNotFound = {
         barcode: data.barcode,
         qty: data.qty,
@@ -811,6 +899,7 @@
       elManualQty.value = data.qty;
       elManualError.classList.add('hidden');
       elManualError.textContent = '';
+      elBtnBatalManual.disabled = false;
       elBtnBatalManual.textContent = 'Batal / Scan Ulang';
       elBtnSimpanManual.disabled = false;
       elBtnSimpanManual.textContent = 'Simpan Manual';
@@ -823,6 +912,7 @@
       if (!barcode || !lokal) return;
 
       modeEditLokal = true;
+      pendingManualReq = null;
       pendingNotFound = { barcode, qty: Number(elQty.value) || 0, kodeRak: elRak.value.trim().toUpperCase(), mode };
       elManualIcon.textContent = '✏️';
       elManualJudul.textContent = 'Ubah Nama Tersimpan';
@@ -835,6 +925,7 @@
       elManualKode.value = lokal.kodeManual || '';
       elManualError.classList.add('hidden');
       elManualError.textContent = '';
+      elBtnBatalManual.disabled = false;
       elBtnBatalManual.textContent = 'Batal';
       elBtnSimpanManual.disabled = false;
       elBtnSimpanManual.textContent = 'Simpan Nama';
@@ -842,9 +933,11 @@
     }
 
     function batalModalManualMaster() {
+      if (elBtnBatalManual.disabled) return;
       elModalManual.classList.add('hidden');
       const sedangEdit = modeEditLokal;
       modeEditLokal = false;
+      pendingManualReq = null;
       pendingNotFound = null;
 
       if (sedangEdit) {
@@ -864,6 +957,7 @@
       const kodeDibatalkan = pendingNotFound ? pendingNotFound.barcode : elBarcode.value.trim();
       elModalManual.classList.add('hidden');
       modeEditLokal = false;
+      pendingManualReq = null;
       pendingNotFound = null;
       kosongkanBarcodeAktif();
       menungguOk = false;
@@ -905,6 +999,7 @@
         simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, namaManual || kodeManual);
         elModalManual.classList.add('hidden');
         modeEditLokal = false;
+        pendingManualReq = null;
         pendingNotFound = null;
         setBarcodeAktif(barcodeAsli, '');
         elQty.focus();
@@ -922,45 +1017,55 @@
         return;
       }
 
+      const barcodeAsli = pendingNotFound.barcode;
+      const sig = `${pencatat}|${penghitung}|${pendingNotFound.kodeRak}|${barcodeAsli}|${qtyBaru}|${namaManual}|${kodeManual}`;
+      pendingManualReq = ambilAtauBuatRequestId(pendingManualReq, sig);
+
       elManualError.classList.add('hidden');
       elBtnSimpanManual.disabled = true;
+      elBtnBatalManual.disabled = true;
       elBtnSimpanManual.textContent = 'Menyimpan...';
 
-      const barcodeAsli = pendingNotFound.barcode;
-
       try {
-        const res = await fetch(API_URL, {
-          method: 'POST',
-          redirect: 'follow',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            pencatat,
-            penghitung,
-            kodeRak: pendingNotFound.kodeRak,
-            barcode: barcodeAsli,
-            qty: qtyBaru,
-            mode: pendingNotFound.mode,
-            namaManual,
-            kodeManual,
-            paksaSimpan: true
-          })
+        const data = await kirimPostDenganRetry({
+          requestId: pendingManualReq.id,
+          pencatat,
+          penghitung,
+          kodeRak: pendingNotFound.kodeRak,
+          barcode: barcodeAsli,
+          qty: qtyBaru,
+          mode: pendingNotFound.mode,
+          namaManual,
+          kodeManual,
+          paksaSimpan: true
+        }, MAX_AUTO_RETRIES, (pesan) => {
+          elManualError.textContent = pesan;
+          elManualError.className = 'text-[11px] text-amber-700 font-semibold text-center';
+          elManualError.classList.remove('hidden');
         });
-        const data = await res.json();
 
         if (data.status === 'OK') {
+          pendingManualReq = null;
           simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, data.namaBarang || namaManual || kodeManual);
           elModalManual.classList.add('hidden');
           pendingNotFound = null;
           catatKeLayar(data);
+        } else if (isRetryableServerError(data)) {
+          elManualError.textContent = 'Antrian padat. Tekan Simpan Manual lagi (aman dari dobel).';
+          elManualError.className = 'text-[11px] text-amber-700 font-semibold text-center';
+          elManualError.classList.remove('hidden');
         } else {
           elManualError.textContent = 'Gagal: ' + data.message;
+          elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
           elManualError.classList.remove('hidden');
         }
       } catch (err) {
-        elManualError.textContent = 'Koneksi bermasalah: ' + err.message;
+        elManualError.textContent = 'Koneksi bermasalah. Coba tekan Simpan Manual lagi (aman dari dobel).';
+        elManualError.className = 'text-[11px] text-red-600 font-semibold text-center';
         elManualError.classList.remove('hidden');
       } finally {
         elBtnSimpanManual.disabled = false;
+        elBtnBatalManual.disabled = false;
         elBtnSimpanManual.textContent = 'Simpan Manual';
       }
     }
