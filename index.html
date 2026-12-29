@@ -171,13 +171,9 @@
         <div id="hasilCari" class="hidden max-h-36 overflow-y-auto bg-white border border-blue-200 rounded divide-y divide-slate-100"></div>
       </div>
 
-      <!-- Info Barang Aktif (Muncul untuk hasil pencarian atau barang yang sudah tersimpan lokal) -->
-      <div id="infoBarangScan" class="hidden items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded px-2 py-1 text-[11px]">
+      <!-- Info Barang Aktif (Muncul untuk hasil pencarian) -->
+      <div id="infoBarangScan" class="hidden items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded px-2 py-1 text-[11px]">
         <span id="teksInfoBarang" class="truncate font-semibold text-slate-800">-</span>
-        <button type="button" id="btnUbahNamaLokal" onclick="bukaEditNamaLokal()"
-          class="hidden shrink-0 text-[10px] font-bold text-blue-800 underline">
-          Ubah nama
-        </button>
       </div>
 
       <!-- Hasil Scan / Kode Barang + Tombol Cancel -->
@@ -253,7 +249,7 @@
     </div>
   </div>
 
-  <!-- MODAL INPUT MANUAL / UBAH NAMA LOKAL -->
+  <!-- MODAL INPUT MANUAL -->
   <div id="modalManualMaster" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start sm:items-center justify-center p-3 pt-8 overflow-y-auto">
     <div class="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl space-y-2.5">
       <div class="text-center space-y-0.5">
@@ -312,8 +308,12 @@
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbxubntn2tJ1VZQZ-ob7cy8KVZTFV6TRqvXE2zlxtcLFH43xSAZLyeiui5DAeZCSUPjh/exec';
     const mode = 'MANUAL_QTY';
-    const KEY_MASTER_LOKAL = 'dp_master_lokal';
     const KEY_FORMAT_PRESET = 'dp_format_preset';
+
+    // Hapus otomatis sisa cache Master Manual lama di HP tanpa menyentuh Pencatat, Penghitung, Rak, & Filter
+    try {
+      localStorage.removeItem('dp_master_lokal');
+    } catch (e) {}
 
     // Filter format khusus label sparepart (pangkas format langka agar cepat & akurat)
     const PRESET_FORMAT = {
@@ -344,8 +344,6 @@
     let timerCari = null;
     let rekapItem = {};
     let pendingNotFound = null;
-    let modeEditLokal = false;
-    let masterLokal = muatMasterLokal();
 
     // State Scanner ZXing-C++ WASM
     let zxingInitPromise = null;
@@ -391,7 +389,6 @@
     const elHasilCari = document.getElementById('hasilCari');
     const elInfoBarang = document.getElementById('infoBarangScan');
     const elTeksInfoBarang = document.getElementById('teksInfoBarang');
-    const elBtnUbahNamaLokal = document.getElementById('btnUbahNamaLokal');
     const elBarcode = document.getElementById('barcodeInput');
     const elBtnBatalScan = document.getElementById('btnBatalScan');
     const elQty = document.getElementById('qtyInput');
@@ -435,10 +432,6 @@
         .replace(/'/g, '&#39;');
     }
 
-    function normKode(kode) {
-      return String(kode || '').trim().toUpperCase();
-    }
-
     function parseQtyPositif(val) {
       if (val === null || val === undefined) return null;
       const str = String(val).trim();
@@ -457,78 +450,23 @@
       return num;
     }
 
-    function muatMasterLokal() {
-      try {
-        const raw = localStorage.getItem(KEY_MASTER_LOKAL);
-        if (!raw) return {};
-        const parsed = JSON.parse(raw);
-        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
-      } catch (e) {
-        return {};
-      }
-    }
-
-    function simpanCacheMasterLokal() {
-      try {
-        localStorage.setItem(KEY_MASTER_LOKAL, JSON.stringify(masterLokal));
-      } catch (e) {}
-    }
-
-    function cariMasterLokal(barcode) {
-      const k = normKode(barcode);
-      return k && masterLokal[k] ? masterLokal[k] : null;
-    }
-
-    function simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, namaTampil) {
-      const k = normKode(barcodeAsli);
-      if (!k) return;
-      masterLokal[k] = {
-        barcodeAsli: String(barcodeAsli || '').trim(),
-        namaManual: String(namaManual || '').trim(),
-        kodeManual: String(kodeManual || '').trim().toUpperCase(),
-        namaTampil: String(namaTampil || namaManual || kodeManual || barcodeAsli).trim()
-      };
-      simpanCacheMasterLokal();
-    }
-function bersihkanCacheLokalManual() {
-  localStorage.removeItem('dp_master_lokal');
-  masterLokal = {};
-  tampilStatus('Cache master manual di HP ini sudah dibersihkan.', 'info');
-}
-    function hapusItemMasterLokal(barcode) {
-      const k = normKode(barcode);
-      if (k && masterLokal[k]) {
-        delete masterLokal[k];
-        simpanCacheMasterLokal();
-      }
-    }
-
-    function tampilkanInfoBarang(teks, tipe, bisaUbahNama) {
+    function tampilkanInfoBarang(teks) {
       elTeksInfoBarang.textContent = teks;
-      elInfoBarang.className = 'flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] border ' + (
-        tipe === 'lokal'
-          ? 'bg-amber-50 border-amber-200 text-amber-900'
-          : 'bg-blue-50 border-blue-200 text-blue-900'
-      );
-      elBtnUbahNamaLokal.classList.toggle('hidden', !bisaUbahNama);
+      elInfoBarang.className = 'flex items-center justify-between gap-2 rounded px-2 py-1 text-[11px] border bg-blue-50 border-blue-200 text-blue-900';
     }
 
     function sembunyikanInfoBarang() {
       elInfoBarang.classList.add('hidden');
       elInfoBarang.classList.remove('flex');
       elTeksInfoBarang.textContent = '-';
-      elBtnUbahNamaLokal.classList.add('hidden');
     }
 
     function setBarcodeAktif(kode, labelDipilih) {
       elBarcode.value = kode;
       elBtnBatalScan.classList.remove('hidden');
 
-      const lokal = cariMasterLokal(kode);
-      if (lokal) {
-        tampilkanInfoBarang('💾 Tersimpan sebelumnya: ' + lokal.namaTampil, 'lokal', true);
-      } else if (labelDipilih) {
-        tampilkanInfoBarang('📦 ' + labelDipilih, 'master', false);
+      if (labelDipilih) {
+        tampilkanInfoBarang('📦 ' + labelDipilih);
       } else {
         sembunyikanInfoBarang();
       }
@@ -957,12 +895,9 @@ function bersihkanCacheLokalManual() {
 
       elQty.value = '';
       setBarcodeAktif(kodeBersih, '');
-      const lokal = cariMasterLokal(kodeBersih);
       const labelSumber = sumber ? ` [${sumber}]` : '';
       tampilStatus(
-        lokal
-          ? `Terbaca${labelSumber}: ${lokal.namaTampil} (${kodeBersih}) — isi Qty lalu simpan.`
-          : `Terbaca${labelSumber}: ${kodeBersih} — isi Qty lalu simpan, atau klik Cancel.`,
+        `Terbaca${labelSumber}: ${kodeBersih} — isi Qty lalu simpan, atau klik Cancel.`,
         'success'
       );
       elQty.focus();
@@ -1377,25 +1312,8 @@ function bersihkanCacheLokalManual() {
     });
 
     // =========================================================================
-    // PENCARIAN NAMA BARANG, SIMPAN KE SHEETS, & MODAL (TETAP SAMA)
+    // PENCARIAN NAMA BARANG (MURNI DARI SERVER), SIMPAN KE SHEETS, & MODAL
     // =========================================================================
-
-    function cariDiMasterLokalList(q) {
-      const qLow = q.toLowerCase();
-      return Object.values(masterLokal)
-        .filter(item =>
-          (item.namaTampil || '').toLowerCase().includes(qLow) ||
-          (item.namaManual || '').toLowerCase().includes(qLow) ||
-          (item.kodeManual || '').toLowerCase().includes(qLow) ||
-          (item.barcodeAsli || '').toLowerCase().includes(qLow)
-        )
-        .map(item => ({
-          barcode: item.barcodeAsli,
-          nama: item.namaTampil,
-          kodeManual: item.kodeManual,
-          lokal: true
-        }));
-    }
 
     function renderHasilCari(list) {
       if (list.length === 0) {
@@ -1408,11 +1326,11 @@ function bersihkanCacheLokalManual() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'w-full text-left p-2 hover:bg-blue-50 active:bg-blue-100';
-        const badgeLokal = item.lokal
+        const badgeManual = item.lokal
           ? '<span class="ml-1 inline-block text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Manual</span>'
           : '';
         btn.innerHTML = `
-          <p class="text-[11px] font-bold text-slate-800">${escapeHtml(item.nama)}${badgeLokal}</p>
+          <p class="text-[11px] font-bold text-slate-800">${escapeHtml(item.nama)}${badgeManual}</p>
           <p class="text-[10px] font-mono text-slate-500">Kode: ${escapeHtml(item.barcode)}</p>
         `;
         btn.onclick = () => pilihBarangDariPencarian(item);
@@ -1432,7 +1350,6 @@ function bersihkanCacheLokalManual() {
       elHasilCari.innerHTML = '<p class="text-[11px] text-slate-400 p-2 text-center">Mencari...</p>';
 
       timerCari = setTimeout(async () => {
-        const hasilLokal = cariDiMasterLokalList(q);
         try {
           const res = await fetch(API_URL + '?action=cari&q=' + encodeURIComponent(q), {
             method: 'GET',
@@ -1440,20 +1357,9 @@ function bersihkanCacheLokalManual() {
             cache: 'no-store'
           });
           const data = await res.json();
-          const dariServer = data.hasil || [];
-
-          const sudahAda = new Set(dariServer.map(item => normKode(item.barcode)));
-          const gabungan = [
-            ...hasilLokal.filter(item => !sudahAda.has(normKode(item.barcode))),
-            ...dariServer
-          ];
-          renderHasilCari(gabungan);
+          renderHasilCari(data.hasil || []);
         } catch (err) {
-          if (hasilLokal.length > 0) {
-            renderHasilCari(hasilLokal);
-          } else {
-            elHasilCari.innerHTML = '<p class="text-[11px] text-red-500 p-2 text-center">Gagal: ' + escapeHtml(err.message) + '</p>';
-          }
+          elHasilCari.innerHTML = '<p class="text-[11px] text-red-500 p-2 text-center">Gagal: ' + escapeHtml(err.message) + '</p>';
         }
       }, 400);
     });
@@ -1567,40 +1473,11 @@ function bersihkanCacheLokalManual() {
         const data = await res.json();
 
         if (data.status === 'OK') {
-          if (data.ditemukan) hapusItemMasterLokal(barcode);
           catatKeLayar(data);
         } else if (data.status === 'NOT_FOUND') {
-          const cacheLokal = cariMasterLokal(data.barcode || barcode) || cariMasterLokal(barcode);
-          if (cacheLokal && (cacheLokal.namaManual || cacheLokal.kodeManual)) {
-            tampilStatus(`Dikenali (${cacheLokal.namaTampil}), langsung menyimpan...`, 'info');
-            const qtyResubmit = parseQtyPositif(data.qty);
-            const resLokal = await fetch(API_URL, {
-              method: 'POST',
-              redirect: 'follow',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({
-                pencatat,
-                penghitung,
-                kodeRak: data.kodeRak || kodeRak,
-                barcode: data.barcode || barcode,
-                qty: qtyResubmit !== null ? qtyResubmit : qty,
-                mode: data.mode || mode,
-                namaManual: cacheLokal.namaManual,
-                kodeManual: cacheLokal.kodeManual,
-                paksaSimpan: true
-              })
-            });
-            const dataLokal = await resLokal.json();
-            if (dataLokal.status === 'OK') {
-              catatKeLayar(dataLokal);
-            } else {
-              bukaModalManualMaster(data, cacheLokal);
-              tampilStatus('Gagal simpan otomatis: ' + dataLokal.message, 'error');
-            }
-          } else {
-            bukaModalManualMaster(data, null);
-            tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
-          }
+          // Langsung tampilkan popup manual tanpa kirim ulang dari cache lokal HP
+          bukaModalManualMaster(data);
+          tampilStatus('Tidak ada di Master. Cancel & cari di database, atau ketik manual.', 'warning');
         } else {
           tampilStatus('Gagal: ' + data.message, 'error');
           bukaModalKonfirmasi('❌', 'Gagal Menyimpan', data.message, barcode, 'Silakan coba lagi', '');
@@ -1614,8 +1491,7 @@ function bersihkanCacheLokalManual() {
       }
     }
 
-    function bukaModalManualMaster(data, prefill) {
-      modeEditLokal = false;
+    function bukaModalManualMaster(data) {
       const qtyData = parseQtyPositif(data.qty);
       pendingNotFound = {
         barcode: data.barcode,
@@ -1630,8 +1506,8 @@ function bersihkanCacheLokalManual() {
       elManualCancelCariWrap.classList.remove('hidden');
       elManualKodeWrap.className = 'col-span-2';
       elManualQtyWrap.classList.remove('hidden');
-      elManualNama.value = prefill ? (prefill.namaManual || '') : '';
-      elManualKode.value = prefill ? (prefill.kodeManual || '') : '';
+      elManualNama.value = '';
+      elManualKode.value = '';
       elManualQty.value = qtyData !== null ? qtyData : '';
       elManualError.classList.add('hidden');
       elManualError.textContent = '';
@@ -1641,46 +1517,9 @@ function bersihkanCacheLokalManual() {
       elModalManual.classList.remove('hidden');
     }
 
-    function bukaEditNamaLokal() {
-      const barcode = elBarcode.value.trim();
-      const lokal = cariMasterLokal(barcode);
-      if (!barcode || !lokal) return;
-
-      modeEditLokal = true;
-      const qtyVal = parseQtyPositif(elQty.value);
-      pendingNotFound = {
-        barcode,
-        qty: qtyVal !== null ? qtyVal : 0,
-        kodeRak: elRak.value.trim().toUpperCase(),
-        mode
-      };
-      elManualIcon.textContent = '✏️';
-      elManualJudul.textContent = 'Ubah Nama Tersimpan';
-      elManualScanInfo.textContent = `Barcode: ${barcode}`;
-      elManualSubteks.textContent = 'Perbarui nama atau kode barang ini untuk scan saat ini dan berikutnya.';
-      elManualCancelCariWrap.classList.add('hidden');
-      elManualKodeWrap.className = 'col-span-3';
-      elManualQtyWrap.classList.add('hidden');
-      elManualNama.value = lokal.namaManual || '';
-      elManualKode.value = lokal.kodeManual || '';
-      elManualError.classList.add('hidden');
-      elManualError.textContent = '';
-      elBtnBatalManual.textContent = 'Batal';
-      elBtnSimpanManual.disabled = false;
-      elBtnSimpanManual.textContent = 'Simpan Nama';
-      elModalManual.classList.remove('hidden');
-    }
-
     function batalModalManualMaster() {
       elModalManual.classList.add('hidden');
-      const sedangEdit = modeEditLokal;
-      modeEditLokal = false;
       pendingNotFound = null;
-
-      if (sedangEdit) {
-        tampilStatus('Perubahan nama dibatalkan.', 'info');
-        return;
-      }
 
       kosongkanBarcodeAktif();
       elQty.blur();
@@ -1693,7 +1532,6 @@ function bersihkanCacheLokalManual() {
     function cancelDanCariMaster() {
       const kodeDibatalkan = pendingNotFound ? pendingNotFound.barcode : elBarcode.value.trim();
       elModalManual.classList.add('hidden');
-      modeEditLokal = false;
       pendingNotFound = null;
       kosongkanBarcodeAktif();
       menungguOk = false;
@@ -1727,18 +1565,6 @@ function bersihkanCacheLokalManual() {
       if (!namaManual && !kodeManual) {
         elManualError.textContent = 'Isi minimal Nama Barang atau Kode Barang.';
         elManualError.classList.remove('hidden');
-        return;
-      }
-
-      if (modeEditLokal) {
-        const barcodeAsli = pendingNotFound.barcode;
-        simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, namaManual || kodeManual);
-        elModalManual.classList.add('hidden');
-        modeEditLokal = false;
-        pendingNotFound = null;
-        setBarcodeAktif(barcodeAsli, '');
-        elQty.focus();
-        tampilStatus('Nama barang diperbarui. Isi Qty lalu simpan.', 'success');
         return;
       }
 
@@ -1778,7 +1604,6 @@ function bersihkanCacheLokalManual() {
         const data = await res.json();
 
         if (data.status === 'OK') {
-          simpanItemMasterLokal(barcodeAsli, namaManual, kodeManual, data.namaBarang || namaManual || kodeManual);
           elModalManual.classList.add('hidden');
           pendingNotFound = null;
           catatKeLayar(data);
