@@ -160,7 +160,7 @@
         </button>
         <button type="button" data-preset="DUA_D" onclick="setFormatPreset('DUA_D')"
           class="btn-preset py-1 px-1 rounded text-[10px] font-bold border border-slate-300 bg-slate-50 text-slate-700 leading-tight">
-          QR / DataMatrix
+          QR / DM / PDF417
         </button>
       </div>
 
@@ -315,13 +315,13 @@
       localStorage.removeItem('dp_master_lokal');
     } catch (e) {}
 
-    // Filter format khusus label sparepart (pangkas format langka agar cepat & akurat)
+    // Filter format khusus label sparepart (termasuk PDF417 untuk dus Honda/AHM)
     const PRESET_FORMAT = {
       SPAREPART: {
         label: 'Sparepart (All)',
-        ket: 'EAN-13/8, UPC, Code128/39, ITF, QR, DM',
-        zxing: ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E', 'Code128', 'Code39', 'ITF', 'QRCode', 'DataMatrix'],
-        native: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix']
+        ket: 'EAN-13/8, UPC, Code128/39, ITF, QR, DM, PDF417',
+        zxing: ['EAN-13', 'EAN-8', 'UPC-A', 'UPC-E', 'Code128', 'Code39', 'ITF', 'QRCode', 'DataMatrix', 'PDF417'],
+        native: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix', 'pdf417']
       },
       GARIS_1D: {
         label: '1D Garis Cepat',
@@ -330,10 +330,10 @@
         native: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf']
       },
       DUA_D: {
-        label: 'QR / DataMatrix',
-        ket: 'QRCode, DataMatrix',
-        zxing: ['QRCode', 'DataMatrix'],
-        native: ['qr_code', 'data_matrix']
+        label: 'QR / DM / PDF417',
+        ket: 'QRCode, DataMatrix, PDF417',
+        zxing: ['QRCode', 'DataMatrix', 'PDF417'],
+        native: ['qr_code', 'data_matrix', 'pdf417']
       }
     };
 
@@ -804,8 +804,8 @@
       sw = Math.max(1, Math.min(vw - sx, Math.floor(sw)));
       sh = Math.max(1, Math.min(vh - sy, Math.floor(sh)));
 
-      // Batasi sisi terpanjang ke 1024px agar tetap tajam & cepat di HP
-      const maxDim = 1024;
+      // Batasi sisi terpanjang ke 1280px agar PDF417 rapat tetap tajam tanpa memperlambat HP
+      const maxDim = 1280;
       const downscale = Math.min(1, maxDim / Math.max(sw, sh));
       const dw = Math.max(1, Math.round(sw * downscale));
       const dh = Math.max(1, Math.round(sh * downscale));
